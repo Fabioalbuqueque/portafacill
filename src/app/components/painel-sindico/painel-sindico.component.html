@@ -1,0 +1,58 @@
+<p class="secao-titulo">Resumo do dia</p>
+<div class="panel-grid">
+  <div class="stat-card">
+    <div class="stat-num">{{ pf.stats().totalApts }}</div>
+    <div class="stat-label">Aptos pendentes</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-num aviso">{{ pf.stats().totalItens }}</div>
+    <div class="stat-label">Itens pendentes</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-num sucesso">{{ pf.stats().retirados }}</div>
+    <div class="stat-label">Retirados hoje</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-num">{{ pf.historico().length }}</div>
+    <div class="stat-label">Mensagens enviadas</div>
+  </div>
+</div>
+
+<p class="secao-titulo">Nome do condomínio</p>
+<div class="card">
+  <p style="font-size:13px;color:#64748b;margin-bottom:12px">
+    Este nome aparece no topo do app e em todas as mensagens de WhatsApp.
+  </p>
+  <div class="nome-atual">
+    <span class="nome-atual-txt">{{ pf.getNomeCondominio() }}</span>
+    <button class="btn btn-secondary btn-sm" (click)="editando.set(true)">Editar</button>
+  </div>
+
+  <ng-container *ngIf="editando()">
+    <div class="form-group" style="margin-top:10px">
+      <label>Novo nome</label>
+      <input [(ngModel)]="novoNome" placeholder="Ex: Residencial Harmonia" />
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-secondary" style="flex:1" (click)="editando.set(false)">Cancelar</button>
+      <button class="btn btn-primary"   style="flex:1" (click)="salvar()">Salvar</button>
+    </div>
+  </ng-container>
+</div>
+
+<p class="secao-titulo">Histórico de mensagens</p>
+<ng-container *ngIf="pf.historico().length; else vazio">
+  <div class="hist-item" *ngFor="let h of pf.historico()">
+    <div class="hist-header">
+      <div class="hist-apto">Bloco {{ h.bloco }} · Apto {{ h.apto }}</div>
+      <span class="badge" [ngClass]="h.tipo === 'retirada' ? 'badge-retirado' : 'badge-chegada'">
+        {{ h.tipo === 'retirada' ? 'Retirada' : 'Chegada' }}
+      </span>
+    </div>
+    <div class="hist-detalhe">{{ h.ts | date:'HH:mm · dd/MM/yyyy' }}{{ h.wpp ? ' · ' + h.wpp : '' }}</div>
+    <div class="hist-msg">{{ h.msg }}</div>
+  </div>
+</ng-container>
+<ng-template #vazio>
+  <div class="empty">Nenhuma mensagem ainda.</div>
+</ng-template>

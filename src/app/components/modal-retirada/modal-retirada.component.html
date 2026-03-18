@@ -1,0 +1,25 @@
+<div class="modal-overlay">
+  <div class="modal-box">
+    <h3>Confirmar retirada</h3>
+    <p>{{ descricao() }}</p>
+
+    <div class="form-group">
+      <label>Nome de quem retirou</label>
+      <input
+        [(ngModel)]="quemRetrou"
+        (ngModelChange)="onQuemChange($event)"
+        placeholder="Ex: Pedro — filho do morador"
+      />
+    </div>
+
+    <div class="wpp-preview" *ngIf="quemRetrou.trim()">
+      <div class="wpp-preview-label">📱 Mensagem que será enviada:</div>
+      <div class="wpp-bubble">{{ msgPreview() }}</div>
+    </div>
+
+    <div class="modal-acoes">
+      <button class="btn btn-secondary" (click)="fechar.emit()">Cancelar</button>
+      <button class="btn btn-primary"   (click)="confirmar_()">Confirmar e enviar WA</button>
+    </div>
+  </div>
+</div>

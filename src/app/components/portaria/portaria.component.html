@@ -1,0 +1,202 @@
+<!-- TOPO -->
+<div class="topo">
+  <div class="topo-row">
+    <div class="topo-titulo">
+      <h1>
+        {{ pf.sessao()?.predioNome }}
+        <button *ngIf="isSindico()" class="btn-topo btn-topo-editar" (click)="abrirEditarNome()" title="Editar nome">✏️</button>
+      </h1>
+      <p>{{ isSindico() ? 'Painel do síndico' : 'Portaria' }}</p>
+    </div>
+    <div class="topo-usuario">
+      <span class="cargo">
+        {{ pf.sessao()?.cargo }}
+        <ng-container *ngIf="pf.sessao()?.turno">
+          · {{ pf.sessao()?.turno === 'diurno' ? 'Diurno' : 'Noturno' }}
+        </ng-container>
+      </span>
+      <span class="nome">{{ pf.sessao()?.nome }}</span>
+      <div class="topo-acoes">
+        <button *ngIf="pf.sessao()?.turno === 'diurno'" class="btn-topo btn-topo-almoco" (click)="pf.iniciarAlmoco()">
+          Almoço
+        </button>
+        <button class="btn-topo btn-topo-sair" (click)="pf.sair()">Sair</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- BARRA SUBSTITUTO -->
+<div class="sub-bar" *ngIf="pf.sessao()?.substituto">
+  Responsável: <strong>{{ pf.sessao()?.substituto }}</strong>
+</div>
+
+<!-- STATS -->
+<div class="stats-row">
+  <div class="stat-card">
+    <div class="stat-num">{{ pf.stats().totalApts }}</div>
+    <div class="stat-label">Aptos</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-num aviso">{{ pf.stats().totalItens }}</div>
+    <div class="stat-label">Itens</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-num sucesso">{{ pf.stats().retirados }}</div>
+    <div class="stat-label">Retirados</div>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- TAB BAR -->
+  <div class="tab-bar">
+    <button class="tab-item" [class.ativo]="aba() === 'entregas'"  (click)="aba.set('entregas')">Entregas</button>
+    <button class="tab-item" [class.ativo]="aba() === 'historico'" (click)="aba.set('historico')">Histórico</button>
+    <button *ngIf="isSindico()" class="tab-item" [class.ativo]="aba() === 'sindico'" (click)="aba.set('sindico')">
+      Síndico
+    </button>
+  </div>
+
+  <!-- ABA ENTREGAS -->
+  <ng-container *ngIf="aba() === 'entregas'">
+
+    <!-- FORMULÁRIO (somente porteiro) -->
+    <div class="card" *ngIf="!isSindico()">
+      <p class="secao-titulo">Nova encomenda</p>
+      <div class="form-row-3">
+        <div class="form-group">
+          <label>Bloco</label>
+          <select [(ngModel)]="fBloco" (ngModelChange)="onAptoChange()">
+            <option value="A">Bloco A</option>
+            <option value="B">Bloco B</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Apartamento</label>
+          <input [(ngModel)]="fApto" (ngModelChange)="onAptoChange()" placeholder="304" />
+        </div>
+        <div class="form-group">
+          <label>Quantidade</label>
+          <input type="number" [(ngModel)]="fQtd" min="1" (ngModelChange)="onAptoChange()" />
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label>WhatsApp do morador</label>
+          <input [(ngModel)]="fWpp" placeholder="81 99999-0000" (ngModelChange)="onAptoChange()" />
+          <div class="hint" *ngIf="wppSalvoHint()">📱 Número salvo anteriormente</div>
+        </div>
+        <div class="form-group">
+          <label>Descrição</label>
+          <input [(ngModel)]="fDesc" placeholder="Ex: Caixa Amazon" (ngModelChange)="onAptoChange()" />
+        </div>
+      </div>
+
+      <div class="wpp-preview" *ngIf="previewMsg()">
+        <div class="wpp-preview-label">📱 Prévia da mensagem:</div>
+        <div class="wpp-bubble">{{ previewMsg() }}</div>
+      </div>
+
+      <button class="btn btn-primary" style="margin-top:10px" (click)="registrar()">
+        + Registrar e enviar WhatsApp
+      </button>
+    </div>
+
+    <!-- BLOCO A -->
+    <div class="bloco-header">
+      <span class="bloco-badge" style="background:#1D9E75">A</span>
+      <span class="bloco-titulo">Bloco A</span>
+      <span class="bloco-count">{{ encA().length }} apto{{ encA().length !== 1 ? 's' : '' }}</span>
+    </div>
+    <div class="encomendas-grid" *ngIf="encA().length; else vazioA">
+      <div class="item-card" *ngFor="let enc of encA()">
+        <div class="item-apto">Apto {{ enc.apto }}</div>
+        <div class="item-desc" *ngFor="let it of enc.itens">· {{ it.desc }} ({{ it.qtd }})</div>
+        <div class="item-hora">{{ enc.ts | date:'HH:mm · dd/MM/yyyy' }}</div>
+        <div class="item-resp">{{ enc.responsavelNome }}</div>
+        <div class="item-badges">
+          <span class="badge badge-qtd">{{ enc.quantidade }} item{{ enc.quantidade > 1 ? 's' : '' }}</span>
+          <span class="badge badge-pendente">Pendente</span>
+        </div>
+        <div class="item-acoes">
+          <button class="btn btn-primary btn-sm" (click)="abrirModal(enc.id)">Confirmar retirada</button>
+        </div>
+      </div>
+    </div>
+    <ng-template #vazioA><div class="empty">Nenhuma encomenda.</div></ng-template>
+
+    <!-- BLOCO B -->
+    <div class="bloco-header" style="margin-top:0.5rem">
+      <span class="bloco-badge" style="background:#1a56db">B</span>
+      <span class="bloco-titulo">Bloco B</span>
+      <span class="bloco-count">{{ encB().length }} apto{{ encB().length !== 1 ? 's' : '' }}</span>
+    </div>
+    <div class="encomendas-grid" *ngIf="encB().length; else vazioB">
+      <div class="item-card" *ngFor="let enc of encB()">
+        <div class="item-apto">Apto {{ enc.apto }}</div>
+        <div class="item-desc" *ngFor="let it of enc.itens">· {{ it.desc }} ({{ it.qtd }})</div>
+        <div class="item-hora">{{ enc.ts | date:'HH:mm · dd/MM/yyyy' }}</div>
+        <div class="item-resp">{{ enc.responsavelNome }}</div>
+        <div class="item-badges">
+          <span class="badge badge-qtd">{{ enc.quantidade }} item{{ enc.quantidade > 1 ? 's' : '' }}</span>
+          <span class="badge badge-pendente">Pendente</span>
+        </div>
+        <div class="item-acoes">
+          <button class="btn btn-primary btn-sm" (click)="abrirModal(enc.id)">Confirmar retirada</button>
+        </div>
+      </div>
+    </div>
+    <ng-template #vazioB><div class="empty">Nenhuma encomenda.</div></ng-template>
+
+  </ng-container>
+
+  <!-- ABA HISTÓRICO -->
+  <ng-container *ngIf="aba() === 'historico'">
+    <p class="secao-titulo">Histórico de mensagens</p>
+    <ng-container *ngIf="pf.historico().length; else vazioHist">
+      <div class="hist-item" *ngFor="let h of pf.historico()">
+        <div class="hist-header">
+          <div class="hist-apto">Bloco {{ h.bloco }} · Apto {{ h.apto }}</div>
+          <span class="badge" [ngClass]="h.tipo === 'retirada' ? 'badge-retirado' : 'badge-chegada'">
+            {{ h.tipo === 'retirada' ? 'Retirada' : 'Chegada' }}
+          </span>
+        </div>
+        <div class="hist-detalhe">{{ h.ts | date:'HH:mm · dd/MM/yyyy' }}{{ h.wpp ? ' · ' + h.wpp : '' }}</div>
+        <div class="hist-msg">{{ h.msg }}</div>
+      </div>
+    </ng-container>
+    <ng-template #vazioHist><div class="empty">Nenhuma mensagem ainda.</div></ng-template>
+  </ng-container>
+
+  <!-- ABA SÍNDICO -->
+  <ng-container *ngIf="aba() === 'sindico' && isSindico()">
+    <app-painel-sindico></app-painel-sindico>
+  </ng-container>
+
+</div>
+
+<!-- MODAL RETIRADA -->
+<app-modal-retirada
+  *ngIf="modalChave()"
+  [chave]="modalChave()!"
+  (fechar)="modalChave.set(null)"
+  (confirmar)="onConfirmarRetirada($event)">
+</app-modal-retirada>
+
+<!-- MODAL EDITAR NOME -->
+<div class="modal-overlay" *ngIf="editandoNome()">
+  <div class="modal-box">
+    <h3>Editar nome do condomínio</h3>
+    <p>Este nome aparece no topo do app e em todas as mensagens de WhatsApp.</p>
+    <div class="form-group" style="margin-top:1rem">
+      <label>Nome do condomínio</label>
+      <input [(ngModel)]="novoNome" placeholder="Ex: Residencial Harmonia" />
+    </div>
+    <div class="modal-acoes">
+      <button class="btn btn-secondary" (click)="editandoNome.set(false)">Cancelar</button>
+      <button class="btn btn-primary"   (click)="salvarNome()">Salvar</button>
+    </div>
+  </div>
+</div>

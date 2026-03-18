@@ -1,0 +1,93 @@
+import { Component, signal, computed } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { ModalRetiradaComponent } from '../modal-retirada/modal-retirada.component';
+import { PainelSindicoComponent } from '../painel-sindico/painel-sindico.component';
+import { PortafacilService } from '../../services/portafacil.service';
+import { Encomenda } from '../../models';
+
+@Component({
+  selector: 'app-portaria',
+  templateUrl: './portaria.component.html',
+  styleUrls: ['./portaria.component.css'],
+  standalone: true,
+  imports: [CommonModule, FormsModule, ModalRetiradaComponent, PainelSindicoComponent],
+})
+export class PortariaComponent {
+  aba          = signal<'entregas' | 'historico' | 'sindico'>('entregas');
+  modalChave   = signal<string | null>(null);
+  editandoNome = signal(false);
+  wppSalvoHint = signal(false);
+  previewMsg   = signal('');
+  novoNome     = '';
+
+  fBloco = 'A';
+  fApto  = '';
+  fWpp   = '';
+  fDesc  = '';
+  fQtd   = 1;
+
+  encA = computed(() => this.pf.getEncomendasBloco('A'));
+  encB = computed(() => this.pf.getEncomendasBloco('B'));
+
+  constructor(public pf: PortafacilService) {}
+
+  isSindico(): boolean {
+    return this.pf.sessao()?.tipo === 'sindico';
+  }
+
+  onAptoChange(): void {
+    const wppSalvo = this.pf.getWppSalvo(this.fBloco, this.fApto);
+    if (wppSalvo && !this.fWpp) { this.fWpp = wppSalvo; }
+    this.wppSalvoHint.set(!!wppSalvo);
+    this.gerarPreview();
+  }
+
+  gerarPreview(): void {
+    if (!this.fApto.trim()) { this.previewMsg.set(''); return; }
+    const k   = this.pf.chave(this.fBloco, this.fApto);
+    const enc = this.pf.encomendas().get(k);
+    const desc = this.fDesc || 'Encomenda';
+    const qtd  = this.fQtd  || 1;
+    const s    = this.pf.sessao();
+
+    if (enc) {
+      this.previewMsg.set(this.pf.buildMsgNovaEntrega(enc, qtd, desc));
+    } else {
+      const fake: Encomenda = {
+        id: '', bloco: this.fBloco, apto: this.fApto, wpp: this.fWpp,
+        quantidade: qtd, itens: [{ desc, qtd, ts: new Date() }],
+        responsavelNome:  s?.substituto || s?.nome || '',
+        responsavelCargo: s?.substituto ? null : (s?.cargo as string),
+        eSubstituto: !!s?.substituto,
+        ts: new Date(), status: 'pendente',
+      };
+      this.previewMsg.set(this.pf.buildMsgChegada(fake));
+    }
+  }
+
+  registrar(): void {
+    if (!this.fApto.trim()) { this.pf.toast('Informe o apartamento.'); return; }
+    this.pf.registrarEncomenda(this.fBloco, this.fApto.trim(), this.fWpp, this.fDesc || 'Encomenda', this.fQtd || 1);
+    this.fApto = ''; this.fWpp = ''; this.fDesc = ''; this.fQtd = 1;
+    this.previewMsg.set(''); this.wppSalvoHint.set(false);
+  }
+
+  abrirModal(chave: string): void { this.modalChave.set(chave); }
+
+  onConfirmarRetirada(e: { chave: string; quemRetrou: string }): void {
+    this.pf.confirmarRetirada(e.chave, e.quemRetrou);
+    this.modalChave.set(null);
+  }
+
+  abrirEditarNome(): void {
+    this.novoNome = this.pf.getNomeCondominio();
+    this.editandoNome.set(true);
+  }
+
+  salvarNome(): void {
+    if (this.novoNome.trim().length < 3) { this.pf.toast('Nome muito curto.'); return; }
+    this.pf.atualizarNomeCondominio(this.novoNome.trim());
+    this.editandoNome.set(false);
+  }
+}

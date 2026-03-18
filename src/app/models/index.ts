@@ -1,0 +1,52 @@
+export type TipoUsuario = 'porteiro' | 'sindico';
+export type Cargo = 'Porteiro' | 'Gerente' | 'Zelador';
+export type Turno = 'diurno' | 'noite';
+export type StatusEncomenda = 'pendente' | 'retirado';
+export type TipoHistorico = 'chegada' | 'retirada';
+
+export interface Sessao {
+  tipo: TipoUsuario;
+  nome: string;
+  cargo: Cargo | 'Síndico';
+  turno?: Turno;
+  substituto?: string;
+  predioId: string;
+  predioNome: string;
+}
+
+export interface ItemEntrega {
+  desc: string;
+  qtd: number;
+  ts: Date;
+}
+
+export interface Encomenda {
+  id: string;
+  bloco: string;
+  apto: string;
+  wpp: string;
+  quantidade: number;
+  itens: ItemEntrega[];
+  responsavelNome: string;
+  responsavelCargo: string | null;
+  eSubstituto: boolean;
+  ts: Date;
+  status: StatusEncomenda;
+}
+
+export interface HistoricoItem {
+  bloco: string;
+  apto: string;
+  wpp: string;
+  msg: string;
+  ts: Date;
+  tipo: TipoHistorico;
+}
+
+export interface Almoco {
+  id: string;
+  titularNome: string;
+  substituto: string;
+  tsSaida: Date;
+  tsRetorno?: Date;
+}

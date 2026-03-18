@@ -1,0 +1,84 @@
+<ng-container *ngIf="tela() === 'login'">
+  <div class="login-wrap">
+    <div class="login-box">
+      <div class="login-logo">
+        <h1>PortaFácil</h1>
+        <p>{{ pf.getNomeCondominio() }}</p>
+      </div>
+
+      <div class="login-tabs">
+        <button class="login-tab" [class.ativo]="tipo() === 'porteiro'" (click)="setTipo('porteiro')">Porteiro</button>
+        <button class="login-tab" [class.ativo]="tipo() === 'sindico'"  (click)="setTipo('sindico')">Síndico</button>
+      </div>
+
+      <ng-container *ngIf="tipo() === 'porteiro'">
+        <div class="form-group">
+          <label>Seu nome</label>
+          <input [(ngModel)]="nome" placeholder="Ex: Carlos Silva" />
+        </div>
+        <div class="form-group">
+          <label>Cargo</label>
+          <select [(ngModel)]="cargo">
+            <option value="Porteiro">Porteiro</option>
+            <option value="Gerente">Gerente</option>
+            <option value="Zelador">Zelador</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Turno</label>
+          <select [(ngModel)]="turno">
+            <option value="diurno">Diurno (07h–19h)</option>
+            <option value="noite">Noturno (19h–07h)</option>
+          </select>
+        </div>
+      </ng-container>
+
+      <ng-container *ngIf="tipo() === 'sindico'">
+        <div class="form-group">
+          <label>Senha do síndico</label>
+          <input type="password" [(ngModel)]="senha" placeholder="Digite a senha" />
+        </div>
+        <p class="login-erro" *ngIf="erroSenha()">Senha incorreta.</p>
+        <button class="btn-link" style="margin-bottom:12px;display:block" (click)="tela.set('recuperar')">
+          Esqueci minha senha
+        </button>
+      </ng-container>
+
+      <button class="btn btn-primary" (click)="entrar()">Entrar</button>
+    </div>
+  </div>
+</ng-container>
+
+<ng-container *ngIf="tela() === 'recuperar'">
+  <div class="login-wrap">
+    <div class="login-box">
+      <div class="login-logo">
+        <h1>PortaFácil</h1>
+        <p>Recuperar senha</p>
+      </div>
+      <p style="font-size:13px;color:#64748b;margin-bottom:1rem;line-height:1.5">
+        Vamos enviar um código de 6 dígitos para o WhatsApp do síndico cadastrado.
+      </p>
+
+      <ng-container *ngIf="recStep() === 1">
+        <button class="btn btn-primary" (click)="solicitarCodigo()">Enviar código pelo WhatsApp</button>
+      </ng-container>
+
+      <ng-container *ngIf="recStep() === 2">
+        <div class="form-group">
+          <label>Código recebido</label>
+          <input [(ngModel)]="recCodigo" placeholder="Ex: 123456" maxlength="6" />
+        </div>
+        <div class="form-group">
+          <label>Nova senha</label>
+          <input type="password" [(ngModel)]="recNovaSenha" placeholder="Nova senha" />
+        </div>
+        <button class="btn btn-primary" (click)="redefinirSenha()">Redefinir senha</button>
+      </ng-container>
+
+      <button class="btn-link" style="margin-top:12px;display:block;text-align:center" (click)="tela.set('login')">
+        Voltar ao login
+      </button>
+    </div>
+  </div>
+</ng-container>

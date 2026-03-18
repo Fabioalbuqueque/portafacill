@@ -1,0 +1,5 @@
+<app-login    *ngIf="pf.tela() === 'login'"></app-login>
+<app-lock     *ngIf="pf.tela() === 'lock'"></app-lock>
+<app-portaria *ngIf="pf.tela() === 'app'"></app-portaria>
+
+<div class="toast" *ngIf="pf.toastMsg()">{{ pf.toastMsg() }}</div>
