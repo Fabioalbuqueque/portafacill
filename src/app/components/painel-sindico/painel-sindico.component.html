@@ -20,11 +20,23 @@
 
 <p class="secao-titulo">Nome do condomínio</p>
 <div class="card">
+  <div class="form-group">
+    <label>Condomínio em edição</label>
+    <select [(ngModel)]="condominioSelecionado" (ngModelChange)="onCondominioSelecionadoChange()">
+      <option *ngFor="let c of condominios()" [value]="c">{{ c }}</option>
+    </select>
+  </div>
+  <div class="form-group">
+    <label>Novo condomínio</label>
+    <input [(ngModel)]="novoCondominio" placeholder="Ex: Residencial Harmonia 2" />
+  </div>
+  <button class="btn btn-primary" (click)="adicionarCondominio()">Adicionar condomínio</button>
+
   <p style="font-size:13px;color:#64748b;margin-bottom:12px">
     Este nome aparece no topo do app e em todas as mensagens de WhatsApp.
   </p>
   <div class="nome-atual">
-    <span class="nome-atual-txt">{{ pf.getNomeCondominio() }}</span>
+    <span class="nome-atual-txt">{{ condominioSelecionado }}</span>
     <button class="btn btn-secondary btn-sm" (click)="editando.set(true)">Editar</button>
   </div>
 
@@ -56,3 +68,25 @@
 <ng-template #vazio>
   <div class="empty">Nenhuma mensagem ainda.</div>
 </ng-template>
+
+<p class="secao-titulo">Porteiros cadastrados</p>
+<div class="card">
+  <p style="font-size:13px;color:#64748b;margin-bottom:12px">
+    Condomínio selecionado: <strong>{{ condominioSelecionado }}</strong>
+  </p>
+  <div class="form-group">
+    <label>Novo porteiro</label>
+    <input [(ngModel)]="novoPorteiro" placeholder="Ex: Carlos Silva" />
+  </div>
+  <button class="btn btn-primary" (click)="adicionarPorteiro()">Cadastrar porteiro</button>
+
+  <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px">
+    <div *ngFor="let porteiro of porteirosDoCondominio()" style="display:flex;justify-content:space-between;align-items:center">
+      <span>{{ porteiro }}</span>
+      <button class="btn btn-secondary btn-sm" (click)="removerPorteiro(porteiro)">Remover</button>
+    </div>
+    <div *ngIf="!porteirosDoCondominio().length" class="empty" style="margin:0">
+      Nenhum porteiro cadastrado.
+    </div>
+  </div>
+</div>

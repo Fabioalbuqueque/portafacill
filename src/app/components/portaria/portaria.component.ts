@@ -30,7 +30,11 @@ export class PortariaComponent {
   encA = computed(() => this.pf.getEncomendasBloco('A'));
   encB = computed(() => this.pf.getEncomendasBloco('B'));
 
-  constructor(public pf: PortafacilService) {}
+  constructor(public pf: PortafacilService) {
+    if (this.isSindico()) {
+      this.aba.set('sindico');
+    }
+  }
 
   isSindico(): boolean {
     return this.pf.sessao()?.tipo === 'sindico';
@@ -55,7 +59,9 @@ export class PortariaComponent {
       this.previewMsg.set(this.pf.buildMsgNovaEntrega(enc, qtd, desc));
     } else {
       const fake: Encomenda = {
-        id: '', bloco: this.fBloco, apto: this.fApto, wpp: this.fWpp,
+        id: '',
+        condominio: s?.predioNome || this.pf.getNomeCondominio(),
+        bloco: this.fBloco, apto: this.fApto, wpp: this.fWpp,
         quantidade: qtd, itens: [{ desc, qtd, ts: new Date() }],
         responsavelNome:  s?.substituto || s?.nome || '',
         responsavelCargo: s?.substituto ? null : (s?.cargo as string),
@@ -89,5 +95,9 @@ export class PortariaComponent {
     if (this.novoNome.trim().length < 3) { this.pf.toast('Nome muito curto.'); return; }
     this.pf.atualizarNomeCondominio(this.novoNome.trim());
     this.editandoNome.set(false);
+  }
+
+  irParaAbaSindico(): void {
+    this.aba.set('sindico');
   }
 }

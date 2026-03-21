@@ -22,6 +22,7 @@ export interface ItemEntrega {
 
 export interface Encomenda {
   id: string;
+  condominio: string;
   bloco: string;
   apto: string;
   wpp: string;
@@ -35,6 +36,7 @@ export interface Encomenda {
 }
 
 export interface HistoricoItem {
+  condominio: string;
   bloco: string;
   apto: string;
   wpp: string;

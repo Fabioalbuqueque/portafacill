@@ -6,19 +6,53 @@
         <p>{{ pf.getNomeCondominio() }}</p>
       </div>
 
+      <ng-container *ngIf="!pf.temCadastroInicial() || modoCadastroSindico(); else fluxoLogin">
+        <div class="form-group">
+          <label>Nome do síndico</label>
+          <input [(ngModel)]="nomeSindico" placeholder="Ex: Maria Oliveira" />
+        </div>
+        <div class="form-group">
+          <label>Nome do condomínio</label>
+          <input [(ngModel)]="nomeCondominio" placeholder="Ex: Residencial Harmonia" />
+        </div>
+        <div class="form-group">
+          <label>Senha do síndico</label>
+          <input type="password" [(ngModel)]="senhaCadastro" placeholder="Crie uma senha" />
+        </div>
+        <div class="form-group">
+          <label>WhatsApp do síndico</label>
+          <input [(ngModel)]="whatsCadastro" placeholder="Ex: 81 99999-0000" />
+        </div>
+        <button class="btn btn-primary" (click)="concluirCadastroInicial()">Concluir cadastro inicial</button>
+      </ng-container>
+
+      <ng-template #fluxoLogin>
       <div class="login-tabs">
         <button class="login-tab" [class.ativo]="tipo() === 'porteiro'" (click)="setTipo('porteiro')">Porteiro</button>
         <button class="login-tab" [class.ativo]="tipo() === 'sindico'"  (click)="setTipo('sindico')">Síndico</button>
       </div>
 
       <ng-container *ngIf="tipo() === 'porteiro'">
+        <p style="font-size:13px;color:#64748b;margin-bottom:12px;line-height:1.5" *ngIf="!pf.temPorteiroCadastrado()">
+          Acesso de porteiro ainda bloqueado. O síndico precisa cadastrar os porteiros no painel.
+        </p>
+        <div class="form-group">
+          <label>Condomínio</label>
+          <select [(ngModel)]="condominioSelecionado" [disabled]="!pf.temPorteiroCadastrado()" (ngModelChange)="onCondominioChange()">
+            <option value="">Selecione</option>
+            <option *ngFor="let cond of pf.listarCondominios()" [value]="cond">{{ cond }}</option>
+          </select>
+        </div>
         <div class="form-group">
           <label>Seu nome</label>
-          <input [(ngModel)]="nome" placeholder="Ex: Carlos Silva" />
+          <select [(ngModel)]="nome" [disabled]="!pf.temPorteiroCadastrado() || !condominioPorteiroValido()">
+            <option value="">Selecione</option>
+            <option *ngFor="let p of porteirosDisponiveis()" [value]="p">{{ p }}</option>
+          </select>
         </div>
         <div class="form-group">
           <label>Cargo</label>
-          <select [(ngModel)]="cargo">
+          <select [(ngModel)]="cargo" [disabled]="!pf.temPorteiroCadastrado()">
             <option value="Porteiro">Porteiro</option>
             <option value="Gerente">Gerente</option>
             <option value="Zelador">Zelador</option>
@@ -26,7 +60,7 @@
         </div>
         <div class="form-group">
           <label>Turno</label>
-          <select [(ngModel)]="turno">
+          <select [(ngModel)]="turno" [disabled]="!pf.temPorteiroCadastrado()">
             <option value="diurno">Diurno (07h–19h)</option>
             <option value="noite">Noturno (19h–07h)</option>
           </select>
@@ -35,16 +69,24 @@
 
       <ng-container *ngIf="tipo() === 'sindico'">
         <div class="form-group">
+          <label>Nome do síndico</label>
+          <input [(ngModel)]="loginNomeSindico" placeholder="Digite seu nome" />
+        </div>
+        <div class="form-group">
           <label>Senha do síndico</label>
           <input type="password" [(ngModel)]="senha" placeholder="Digite a senha" />
         </div>
-        <p class="login-erro" *ngIf="erroSenha()">Senha incorreta.</p>
+        <p class="login-erro" *ngIf="erroSenha()">Nome ou senha incorretos.</p>
         <button class="btn-link" style="margin-bottom:12px;display:block" (click)="tela.set('recuperar')">
           Esqueci minha senha
         </button>
+        <button class="btn-link" style="margin-bottom:12px;display:block" (click)="abrirCadastroSindico()">
+          Cadastrar novo síndico/condomínio
+        </button>
       </ng-container>
 
-      <button class="btn btn-primary" (click)="entrar()">Entrar</button>
+      <button class="btn btn-primary" (click)="entrar()" [disabled]="tipo() === 'porteiro' && !pf.temPorteiroCadastrado()">Entrar</button>
+      </ng-template>
     </div>
   </div>
 </ng-container>
@@ -57,7 +99,7 @@
         <p>Recuperar senha</p>
       </div>
       <p style="font-size:13px;color:#64748b;margin-bottom:1rem;line-height:1.5">
-        Vamos enviar um código de 6 dígitos para o WhatsApp do síndico cadastrado.
+        Vamos enviar um código de 6 dígitos para o WhatsApp cadastrado: {{ pf.getWhatsSindicoMascara() }}.
       </p>
 
       <ng-container *ngIf="recStep() === 1">

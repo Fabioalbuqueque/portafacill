@@ -16,13 +16,20 @@ import { PortafacilService } from '../../services/portafacil.service';
 export class LoginComponent {
   tipo      = signal<'porteiro' | 'sindico'>('porteiro');
   tela      = signal<'login' | 'recuperar'>('login');
+  modoCadastroSindico = signal(false);
   erroSenha = signal(false);
   recStep   = signal(1);
+  condominioSelecionado = '';
 
   nome  = '';
   cargo = 'Porteiro';
   turno = 'diurno';
   senha = '';
+  loginNomeSindico = '';
+  nomeSindico = '';
+  nomeCondominio = '';
+  senhaCadastro = '';
+  whatsCadastro = '';
   recCodigo    = '';
   recNovaSenha = '';
 
@@ -33,19 +40,81 @@ export class LoginComponent {
     this.erroSenha.set(false);
   }
 
+  onCondominioChange(): void {
+    this.nome = '';
+  }
+
+  condominioPorteiroValido(): boolean {
+    return this.pf.listarCondominios().includes(this.condominioSelecionado);
+  }
+
+  porteirosDisponiveis(): string[] {
+    if (!this.condominioPorteiroValido()) return [];
+    return this.pf.getPorteiros(this.condominioSelecionado);
+  }
+
   entrar(): void {
     if (this.tipo() === 'porteiro') {
-      if (!this.nome.trim()) { this.pf.toast('Informe seu nome.'); return; }
-      this.pf.logarPorteiro(this.nome.trim(), this.cargo as any, this.turno as any);
+      if (!this.condominioPorteiroValido()) { this.pf.toast('Selecione o condomínio.'); return; }
+      if (!this.nome.trim()) { this.pf.toast('Selecione seu nome.'); return; }
+      this.pf.logarPorteiro(this.nome.trim(), this.cargo as any, this.turno as any, this.condominioSelecionado);
     } else {
-      const ok = this.pf.logarSindico(this.senha);
+      const ok = this.pf.logarSindico(this.loginNomeSindico, this.senha);
       this.erroSenha.set(!ok);
+      if (!ok) this.pf.toast('Nome ou senha inválidos.');
     }
   }
 
+  concluirCadastroInicial(): void {
+    if (this.nomeSindico.trim().length < 3) {
+      this.pf.toast('Informe o nome do síndico.');
+      return;
+    }
+    if (this.nomeCondominio.trim().length < 3) {
+      this.pf.toast('Defina o nome do condomínio.');
+      return;
+    }
+    if (this.senhaCadastro.trim().length < 4) {
+      this.pf.toast('Defina uma senha de pelo menos 4 caracteres.');
+      return;
+    }
+    if (this.whatsCadastro.replace(/\D/g, '').length < 10) {
+      this.pf.toast('Informe um WhatsApp válido com DDD.');
+      return;
+    }
+
+    const ok = this.pf.cadastrarInicial(
+      this.nomeSindico.trim(),
+      this.senhaCadastro.trim(),
+      this.nomeCondominio.trim(),
+      this.whatsCadastro.trim()
+    );
+    if (!ok) {
+      this.pf.toast('Não foi possível concluir o cadastro.');
+      return;
+    }
+    this.loginNomeSindico = this.nomeSindico.trim();
+    this.senha = this.senhaCadastro.trim();
+    this.modoCadastroSindico.set(false);
+    this.tipo.set('sindico');
+  }
+
+  abrirCadastroSindico(): void {
+    this.pf.sair();
+    this.modoCadastroSindico.set(true);
+    this.nomeSindico = '';
+    this.nomeCondominio = '';
+    this.senhaCadastro = '';
+    this.whatsCadastro = '';
+  }
+
   solicitarCodigo(): void {
+    if (!this.pf.getWhatsSindico()) {
+      this.pf.toast('Cadastre o WhatsApp do síndico para recuperar a senha.');
+      return;
+    }
     this.recStep.set(2);
-    this.pf.toast('Código enviado para o WhatsApp do síndico!');
+    this.pf.toast(`Código enviado para o WhatsApp ${this.pf.getWhatsSindicoMascara()}!`);
   }
 
   redefinirSenha(): void {

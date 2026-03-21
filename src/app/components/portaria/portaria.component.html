@@ -61,6 +61,12 @@
 
   <!-- ABA ENTREGAS -->
   <ng-container *ngIf="aba() === 'entregas'">
+    <div class="card" *ngIf="isSindico()" style="margin-bottom:12px">
+      <p style="margin:0 0 8px 0;font-size:14px;color:#334155">
+        Para liberar o acesso dos porteiros, cadastre os nomes na aba Síndico.
+      </p>
+      <button class="btn btn-primary" (click)="irParaAbaSindico()">Ir para aba Síndico</button>
+    </div>
 
     <!-- FORMULÁRIO (somente porteiro) -->
     <div class="card" *ngIf="!isSindico()">
