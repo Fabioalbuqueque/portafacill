@@ -63,12 +63,13 @@ const nomeLegado = localStorage.getItem('pf-nome');
       this._historico.set(JSON.parse(hist));
     }
     if (sessao) {
-  this.sessao.set(JSON.parse(sessao));
-}
+      this.sessao.set(JSON.parse(sessao));
+      this.tela.set('app'); // volta direto se já logado
+    } else {
+      this.tela.set('login'); // senão, login sempre
+    }
 
-if (tela) {
-  this.tela.set(tela as any);
-}
+
 
 if (setup) {
   const cfg = JSON.parse(setup);
