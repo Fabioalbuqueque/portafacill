@@ -92,12 +92,15 @@ export class PortafacilService {
     // ── SESSÃO ────────────────────────
     if (sessao) {
       this.sessao.set(JSON.parse(sessao));
-      this.tela.set('app');
+      // 🔥 SEMPRE COMEÇA NO LOGIN
+      this.tela.set('login');
       return;
+
+      
     }
   
-    // 🔥 SEMPRE COMEÇA NO LOGIN
-    this.tela.set('login');
+    
+    
   
 
 
