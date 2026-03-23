@@ -51,24 +51,54 @@ export class PortafacilService {
     const enc = localStorage.getItem('pf-encomendas');
     const hist = localStorage.getItem('pf-historico');
     const sessao = localStorage.getItem('pf-sessao');
-const tela   = localStorage.getItem('pf-tela');
-const setup = localStorage.getItem('pf-setup');
-const nomeLegado = localStorage.getItem('pf-nome');
-
+    const setup = localStorage.getItem('pf-setup');
+    const nomeLegado = localStorage.getItem('pf-nome');
+  
+    // ── DADOS ─────────────────────────
     if (enc) {
       this._encomendas.set(new Map(JSON.parse(enc)));
     }
-
+  
     if (hist) {
       this._historico.set(JSON.parse(hist));
     }
+  
+    // ── SETUP ─────────────────────────
+    if (setup) {
+      const cfg = JSON.parse(setup);
+  
+      this._nomeCondominio.set((cfg?.nomeCondominio || '').trim());
+      this._senhaSindico.set((cfg?.senhaSindico || this.SENHA_PADRAO_SINDICO).trim());
+      this._nomeSindico.set((cfg?.nomeSindico || 'Síndico').trim());
+      this._whatsSindico.set((cfg?.whatsSindico || '').trim());
+  
+      this._porteiros.set(Array.isArray(cfg?.porteiros) ? cfg.porteiros : []);
+      this._condominios.set(Array.isArray(cfg?.condominios) ? cfg.condominios : []);
+      this._porteirosPorCondominio.set(cfg?.porteirosPorCondominio || {});
+      this._sindicos.set(Array.isArray(cfg?.sindicos) ? cfg.sindicos : []);
+      this._cadastroInicialFeito.set(cfg?.cadastroInicialFeito === true);
+  
+      if (this._sindicos().length > 0) {
+        this._cadastroInicialFeito.set(true);
+      }
+  
+    } else if (nomeLegado) {
+      this._nomeCondominio.set(nomeLegado);
+      this._condominios.set([nomeLegado]);
+      this._porteirosPorCondominio.set({ [nomeLegado]: [] });
+      this._cadastroInicialFeito.set(false);
+    }
+  
+    // ── SESSÃO ────────────────────────
     if (sessao) {
       this.sessao.set(JSON.parse(sessao));
-      this.tela.set('app'); // volta direto se já logado
-    } else {
-      this.tela.set('login'); // senão, login sempre
+      this.tela.set('app');
+      return;
     }
-
+  
+    // 🔥 SEMPRE COMEÇA NO LOGIN
+    this.tela.set('login');
+  
 
 
 if (setup) {

@@ -6,7 +6,7 @@
         <p>{{ pf.getNomeCondominio() }}</p>
       </div>
 
-      <ng-container *ngIf="!pf.temCadastroInicial() || modoCadastroSindico(); else fluxoLogin">
+      <ng-container *ngIf="modoCadastroSindico(); else fluxoLogin">
         <div class="form-group">
           <label>Nome do síndico</label>
           <input [(ngModel)]="nomeSindico" placeholder="Ex: Maria Oliveira" />
