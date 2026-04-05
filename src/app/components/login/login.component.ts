@@ -30,8 +30,19 @@ export class LoginComponent {
   nomeCondominio = '';
   senhaCadastro = '';
   whatsCadastro = '';
+  codigoLiberacaoPorteiro = '';
   recCodigo    = '';
   recNovaSenha = '';
+
+  private emailValido(email: string): boolean {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  }
+
+  voltarLogin(): void {
+    this.pf.sair();
+    this.modoCadastroSindico.set(false);
+    this.tela.set('login');
+  }
 
   constructor(public pf: PortafacilService) {}
 
@@ -42,6 +53,7 @@ export class LoginComponent {
 
   onCondominioChange(): void {
     this.nome = '';
+    this.codigoLiberacaoPorteiro = '';
   }
 
   condominioPorteiroValido(): boolean {
@@ -53,21 +65,30 @@ export class LoginComponent {
     return this.pf.getPorteiros(this.condominioSelecionado);
   }
 
-  entrar(): void {
+  async entrar(): Promise<void> {
     if (this.tipo() === 'porteiro') {
       if (!this.condominioPorteiroValido()) { this.pf.toast('Selecione o condomínio.'); return; }
+      if (!this.codigoLiberacaoPorteiro.trim()) { this.pf.toast('Informe o código de liberação.'); return; }
+      if (!this.pf.verificarCodigoLiberacao(this.condominioSelecionado, this.codigoLiberacaoPorteiro.trim())) {
+        this.pf.toast('Código de liberação inválido.');
+        return;
+      }
       if (!this.nome.trim()) { this.pf.toast('Selecione seu nome.'); return; }
       this.pf.logarPorteiro(this.nome.trim(), this.cargo as any, this.turno as any, this.condominioSelecionado);
     } else {
-      const ok = this.pf.logarSindico(this.loginNomeSindico, this.senha);
+      if (!this.emailValido(this.loginNomeSindico)) {
+        this.pf.toast('Informe um email válido para o síndico.');
+        return;
+      }
+      const ok = await this.pf.logarSindico(this.loginNomeSindico, this.senha);
       this.erroSenha.set(!ok);
-      if (!ok) this.pf.toast('Nome ou senha inválidos.');
+      if (!ok) this.pf.toast('Email ou senha inválidos.');
     }
   }
 
   concluirCadastroInicial(): void {
-    if (this.nomeSindico.trim().length < 3) {
-      this.pf.toast('Informe o nome do síndico.');
+    if (!this.emailValido(this.nomeSindico)) {
+      this.pf.toast('Informe um email válido do síndico.');
       return;
     }
     if (this.nomeCondominio.trim().length < 3) {

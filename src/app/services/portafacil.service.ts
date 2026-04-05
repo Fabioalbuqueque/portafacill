@@ -1,9 +1,37 @@
 import { Injectable, signal, computed, effect } from '@angular/core';
+import { Firestore, doc, getDoc, setDoc } from '@angular/fire/firestore';
+import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from '@angular/fire/auth';
 import { Sessao, Encomenda, HistoricoItem, Almoco, Cargo, Turno, ItemEntrega } from '../models';
+
+type FirebaseItemEntrega = Omit<ItemEntrega, 'ts'> & { ts: string };
+type FirebaseEncomenda = Omit<Encomenda, 'itens' | 'ts'> & { itens: FirebaseItemEntrega[]; ts: string };
+type FirebaseHistoricoItem = Omit<HistoricoItem, 'ts'> & { ts: string };
+type FirebaseAlmoco = Omit<Almoco, 'tsSaida' | 'tsRetorno'> & { tsSaida: string; tsRetorno?: string };
+
+type FirebaseState = {
+  encomendas: FirebaseEncomenda[];
+  historico: FirebaseHistoricoItem[];
+  moradores: Record<string, string>;
+  setup: {
+    nomeCondominio: string;
+    senhaSindico: string;
+    nomeSindico: string;
+    whatsSindico: string;
+    porteiros: string[];
+    condominios: string[];
+    porteirosPorCondominio: Record<string, string[]>;
+    sindicos: Array<{ nome: string; senha: string; whats: string; condominio: string }>;
+    cadastroInicialFeito: boolean;
+  };
+  almoco: FirebaseAlmoco | null;
+  sessao: Sessao | null;
+  tela: 'login' | 'lock' | 'app';
+};
 
 @Injectable({ providedIn: 'root' })
 export class PortafacilService {
   private readonly SENHA_PADRAO_SINDICO = '1234';
+  private readonly stateDocPath = doc(this.firestore, 'portafacil', 'state');
 
   sessao   = signal<Sessao | null>(null);
   tela     = signal<'login' | 'lock' | 'app'>('login');
@@ -41,123 +69,179 @@ export class PortafacilService {
     retirados:  this.historico().filter(h => h.tipo === 'retirada').length,
   }));
 
-  constructor() {
-    this.loadStorage();
-    this.syncStorage();
+  constructor(private firestore: Firestore, private auth: Auth) {
+    this.loadFirebaseState();
+    this.syncFirestore();
   }
 
-  // ── LOCAL STORAGE ─────────────────────────────────────────────
-  private loadStorage() {
+  private buildFirebaseState(): FirebaseState {
+    return {
+      encomendas: Array.from(this._encomendas().values()).map(enc => ({
+        ...enc,
+        itens: enc.itens.map(item => ({ ...item, ts: item.ts.toISOString() })),
+        ts: enc.ts.toISOString(),
+      })),
+      historico: this._historico().map(item => ({ ...item, ts: item.ts.toISOString() })),
+      moradores: Object.fromEntries(this._moradores()),
+      setup: {
+        nomeCondominio: this._nomeCondominio(),
+        senhaSindico: this._senhaSindico(),
+        nomeSindico: this._nomeSindico(),
+        whatsSindico: this._whatsSindico(),
+        porteiros: this._porteiros(),
+        condominios: this._condominios(),
+        porteirosPorCondominio: this._porteirosPorCondominio(),
+        sindicos: this._sindicos(),
+        cadastroInicialFeito: this._cadastroInicialFeito(),
+      },
+      almoco: this._almoco() ? {
+        ...this._almoco()!,
+        tsSaida: this._almoco()!.tsSaida.toISOString(),
+        tsRetorno: this._almoco()!.tsRetorno?.toISOString(),
+      } : null,
+      sessao: this.sessao(),
+      tela: this.tela(),
+    };
+  }
+
+  private applyFirebaseState(data: FirebaseState): void {
+    this._encomendas.set(new Map(data.encomendas.map(enc => [enc.id, {
+      ...enc,
+      itens: enc.itens.map(item => ({ ...item, ts: new Date(item.ts) })),
+      ts: new Date(enc.ts),
+    }])));
+    this._historico.set(data.historico.map(item => ({ ...item, ts: new Date(item.ts) })));
+    this._moradores.set(new Map(Object.entries(data.moradores ?? {})));
+    this._nomeCondominio.set(data.setup.nomeCondominio || '');
+    this._senhaSindico.set(data.setup.senhaSindico || this.SENHA_PADRAO_SINDICO);
+    this._nomeSindico.set(data.setup.nomeSindico || 'Síndico');
+    this._whatsSindico.set(data.setup.whatsSindico || '');
+    this._porteiros.set(data.setup.porteiros || []);
+    this._condominios.set(data.setup.condominios || []);
+    this._porteirosPorCondominio.set(data.setup.porteirosPorCondominio || {});
+    this._sindicos.set(data.setup.sindicos || []);
+    this._cadastroInicialFeito.set(data.setup.cadastroInicialFeito === true);
+    this._almoco.set(data.almoco ? {
+      ...data.almoco,
+      tsSaida: new Date(data.almoco.tsSaida),
+      tsRetorno: data.almoco.tsRetorno ? new Date(data.almoco.tsRetorno) : undefined,
+    } : null);
+    this.sessao.set(data.sessao || null);
+    this.tela.set(data.tela || 'login');
+  }
+
+  private loadLegacyLocalStorage(): void {
     const enc = localStorage.getItem('pf-encomendas');
     const hist = localStorage.getItem('pf-historico');
     const sessao = localStorage.getItem('pf-sessao');
     const setup = localStorage.getItem('pf-setup');
     const nomeLegado = localStorage.getItem('pf-nome');
-  
-    // ── DADOS ─────────────────────────
+
     if (enc) {
       this._encomendas.set(new Map(JSON.parse(enc)));
     }
-  
     if (hist) {
       this._historico.set(JSON.parse(hist));
     }
-  
-    // ── SETUP ─────────────────────────
     if (setup) {
       const cfg = JSON.parse(setup);
-  
       this._nomeCondominio.set((cfg?.nomeCondominio || '').trim());
       this._senhaSindico.set((cfg?.senhaSindico || this.SENHA_PADRAO_SINDICO).trim());
       this._nomeSindico.set((cfg?.nomeSindico || 'Síndico').trim());
       this._whatsSindico.set((cfg?.whatsSindico || '').trim());
-  
       this._porteiros.set(Array.isArray(cfg?.porteiros) ? cfg.porteiros : []);
       this._condominios.set(Array.isArray(cfg?.condominios) ? cfg.condominios : []);
       this._porteirosPorCondominio.set(cfg?.porteirosPorCondominio || {});
       this._sindicos.set(Array.isArray(cfg?.sindicos) ? cfg.sindicos : []);
       this._cadastroInicialFeito.set(cfg?.cadastroInicialFeito === true);
-  
       if (this._sindicos().length > 0) {
         this._cadastroInicialFeito.set(true);
       }
-  
     } else if (nomeLegado) {
       this._nomeCondominio.set(nomeLegado);
       this._condominios.set([nomeLegado]);
       this._porteirosPorCondominio.set({ [nomeLegado]: [] });
       this._cadastroInicialFeito.set(false);
     }
-  
-    // ── SESSÃO ────────────────────────
     if (sessao) {
       this.sessao.set(JSON.parse(sessao));
-      // 🔥 SEMPRE COMEÇA NO LOGIN
       this.tela.set('login');
-      return;
-
-      
     }
-  
-    
-    
-  
-
-
-if (setup) {
-  const cfg = JSON.parse(setup);
-  this._nomeCondominio.set((cfg?.nomeCondominio || '').trim());
-  this._senhaSindico.set((cfg?.senhaSindico || this.SENHA_PADRAO_SINDICO).trim());
-  this._nomeSindico.set((cfg?.nomeSindico || 'Síndico').trim());
-  this._whatsSindico.set((cfg?.whatsSindico || '').trim());
-  this._porteiros.set(Array.isArray(cfg?.porteiros) ? cfg.porteiros : []);
-  this._condominios.set(Array.isArray(cfg?.condominios) ? cfg.condominios : []);
-  this._porteirosPorCondominio.set(cfg?.porteirosPorCondominio || {});
-  this._sindicos.set(Array.isArray(cfg?.sindicos) ? cfg.sindicos : []);
-  this._cadastroInicialFeito.set(cfg?.cadastroInicialFeito === true);
-  if (this._sindicos().length > 0) this._cadastroInicialFeito.set(true);
-} else if (nomeLegado) {
-  // Mostra o nome legado, mas exige cadastro inicial do síndico.
-  this._nomeCondominio.set(nomeLegado);
-  this._condominios.set([nomeLegado]);
-  this._porteirosPorCondominio.set({ [nomeLegado]: [] });
-  this._cadastroInicialFeito.set(false);
-}
   }
 
-  private syncStorage() {
+  private async loadFirebaseState(): Promise<void> {
+    try {
+      const snap = await getDoc(this.stateDocPath);
+      if (snap.exists()) {
+        console.log('Firebase: estado carregado com sucesso.');
+        this.applyFirebaseState(snap.data() as FirebaseState);
+        return;
+      }
+      this.loadLegacyLocalStorage();
+      await setDoc(this.stateDocPath, this.buildFirebaseState());
+      console.log('Firebase: estado inicial gravado.');
+    } catch (error) {
+      console.error('Falha ao carregar estado do Firebase', error);
+      this.loadLegacyLocalStorage();
+    }
+  }
+
+  private syncFirestore() {
     effect(() => {
-      const enc = [...this._encomendas().entries()];
-      localStorage.setItem('pf-encomendas', JSON.stringify(enc));
+      setDoc(this.stateDocPath, this.buildFirebaseState())
+        .then(() => console.log('Firebase: estado salvo com sucesso.'))
+        .catch(error => {
+          console.error('Falha ao salvar estado no Firebase', error);
+        });
     });
+  }
 
-    effect(() => {
-      localStorage.setItem('pf-historico', JSON.stringify(this._historico()));
-    });
+  private async signInSindico(email: string, senha: string): Promise<boolean> {
+    try {
+      await signInWithEmailAndPassword(this.auth, email, senha);
+      console.log('Firebase Auth: login de síndico bem-sucedido.');
+      return true;
+    } catch (error) {
+      console.warn('Firebase Auth: falha no login de síndico', error);
+      return false;
+    }
+  }
 
-    effect(() => {
-  localStorage.setItem('pf-sessao', JSON.stringify(this.sessao()));
-});
+  private async criarUsuarioFirebase(email: string, senha: string): Promise<void> {
+    try {
+      await createUserWithEmailAndPassword(this.auth, email, senha);
+      console.log('Firebase Auth: usuário criado com sucesso.');
+    } catch (error) {
+      console.warn('Firebase Auth: não foi possível criar usuário', error);
+    }
+  }
 
-effect(() => {
-  localStorage.setItem('pf-tela', this.tela());
-});
+  private emailValido(email: string): boolean {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  }
 
-effect(() => {
-  const setup = {
-    nomeCondominio: this._nomeCondominio(),
-    senhaSindico: this._senhaSindico(),
-    nomeSindico: this._nomeSindico(),
-    whatsSindico: this._whatsSindico(),
-    porteiros: this._porteiros(),
-    condominios: this._condominios(),
-    porteirosPorCondominio: this._porteirosPorCondominio(),
-    sindicos: this._sindicos(),
-    cadastroInicialFeito: this._cadastroInicialFeito(),
-  };
-  localStorage.setItem('pf-setup', JSON.stringify(setup));
-  localStorage.setItem('pf-nome', this._nomeCondominio());
-});
+  private generateReleaseCode(input: string): string {
+    const hash = Array.from(input).reduce((acc, char) => (acc * 31 + char.charCodeAt(0)) % 1000000, 0);
+    return hash.toString().padStart(6, '0');
+  }
+
+  private findSindicoDoCondominio(condominioNome: string) {
+    const cond = condominioNome.trim().toLowerCase();
+    return this._sindicos().find(s => s.condominio.trim().toLowerCase() === cond);
+  }
+
+  codigoLiberacao(condominioNome?: string): string {
+    const condominio = (condominioNome || this.condominioAtivo()).trim();
+    if (!condominio) return '';
+    const sindico = this.findSindicoDoCondominio(condominio);
+    const senha = sindico ? sindico.senha : this._senhaSindico().trim();
+    const chave = `${condominio.toLowerCase()}:${senha}`;
+    return this.generateReleaseCode(chave);
+  }
+
+  verificarCodigoLiberacao(condominioNome: string, codigo: string): boolean {
+    const esperado = this.codigoLiberacao(condominioNome);
+    return codigo.trim() === esperado;
   }
 
   // ── WHATSAPP ─────────────────────────────────────────────────
@@ -197,11 +281,18 @@ effect(() => {
     this.tela.set('app');
   }
 
-  logarSindico(nome: string, senha: string): boolean {
+  async logarSindico(email: string, senha: string): Promise<boolean> {
     if (!this.temCadastroInicial()) return false;
-    const nomeLimpo = nome.trim().toLowerCase();
-    const sindico = this._sindicos().find(s => s.nome.trim().toLowerCase() === nomeLimpo && s.senha === senha);
-    if (!sindico) return false;
+    const emailLimpo = email.trim().toLowerCase();
+    const authOk = await this.signInSindico(emailLimpo, senha);
+    if (!authOk) return false;
+
+    const sindico = this._sindicos().find(s => s.nome.trim().toLowerCase() === emailLimpo && s.senha === senha);
+    if (!sindico) {
+      console.warn('Síndico não encontrado no estado local para o email', emailLimpo);
+      return false;
+    }
+
     this._nomeSindico.set(sindico.nome);
     this._senhaSindico.set(sindico.senha);
     this._whatsSindico.set(sindico.whats);
@@ -227,23 +318,25 @@ effect(() => {
     return this.listarCondominios().length > 0 && this.temPorteiroCadastrado();
   }
 
-  cadastrarInicial(nomeSindico: string, senhaSindico: string, nomeCondominio: string, whatsSindico: string): boolean {
-    const nomeSindicoLimpo = nomeSindico.trim();
+  cadastrarInicial(emailSindico: string, senhaSindico: string, nomeCondominio: string, whatsSindico: string): boolean {
+    const emailSindicoLimpo = emailSindico.trim();
     const senhaLimpa = senhaSindico.trim();
     const nomeCondominioLimpo = nomeCondominio.trim();
     const whatsLimpo = whatsSindico.replace(/\D/g, '');
-    if (nomeSindicoLimpo.length < 3) return false;
+    if (!this.emailValido(emailSindicoLimpo)) return false;
     if (senhaLimpa.length < 4) return false;
     if (nomeCondominioLimpo.length < 3) return false;
     if (whatsLimpo.length < 10) return false;
 
+    this.criarUsuarioFirebase(emailSindicoLimpo, senhaLimpa);
+
     const sindicos = [...this._sindicos()];
     const idx = sindicos.findIndex(
       s =>
-        s.nome.trim().toLowerCase() === nomeSindicoLimpo.toLowerCase() &&
+        s.nome.trim().toLowerCase() === emailSindicoLimpo.toLowerCase() &&
         s.condominio.trim().toLowerCase() === nomeCondominioLimpo.toLowerCase()
     );
-    const novo = { nome: nomeSindicoLimpo, senha: senhaLimpa, whats: whatsLimpo, condominio: nomeCondominioLimpo };
+    const novo = { nome: emailSindicoLimpo, senha: senhaLimpa, whats: whatsLimpo, condominio: nomeCondominioLimpo };
     if (idx >= 0) sindicos[idx] = novo;
     else sindicos.push(novo);
     this._sindicos.set(sindicos);
@@ -257,7 +350,7 @@ effect(() => {
     this._porteirosPorCondominio.set(map);
     this._porteiros.set(Array.from(new Set(Object.values(map).flat())));
 
-    this._nomeSindico.set(nomeSindicoLimpo);
+    this._nomeSindico.set(emailSindicoLimpo);
     this._senhaSindico.set(senhaLimpa);
     this._nomeCondominio.set(nomeCondominioLimpo);
     this._whatsSindico.set(whatsLimpo);
@@ -333,6 +426,13 @@ effect(() => {
     const novoNome = nome.trim();
     if (!novoNome) return;
     const atual = this._nomeCondominio().trim();
+    if (atual && atual.toLowerCase() === novoNome.toLowerCase()) {
+      this._nomeCondominio.set(novoNome);
+      const sessaoAtual = this.sessao();
+      if (sessaoAtual) this.sessao.set({ ...sessaoAtual, predioNome: novoNome });
+      return;
+    }
+
     const lista = this.listarCondominios();
     const idx = lista.findIndex(c => c === atual);
     if (idx >= 0) {
@@ -348,6 +448,31 @@ effect(() => {
       if (!map[novoNome]) map[novoNome] = [];
       this._porteirosPorCondominio.set(map);
     }
+
+    if (atual) {
+      this._encomendas.set(
+        new Map(
+          Array.from(this._encomendas().values()).map(enc => {
+            if (enc.condominio !== atual) return [enc.id, enc] as const;
+            const novoId = this.chave(enc.bloco, enc.apto, novoNome);
+            return [novoId, { ...enc, id: novoId, condominio: novoNome }] as const;
+          })
+        )
+      );
+
+      this._historico.set(
+        this._historico().map(item =>
+          item.condominio === atual ? { ...item, condominio: novoNome } : item
+        )
+      );
+
+      this._sindicos.set(
+        this._sindicos().map(sindico =>
+          sindico.condominio === atual ? { ...sindico, condominio: novoNome } : sindico
+        )
+      );
+    }
+
     this._nomeCondominio.set(novoNome);
     const s = this.sessao();
     if (s) this.sessao.set({ ...s, predioNome: novoNome });

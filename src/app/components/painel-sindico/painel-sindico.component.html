@@ -18,6 +18,19 @@
   </div>
 </div>
 
+<p class="secao-titulo">Código de liberação</p>
+<div class="card">
+  <p style="font-size:13px;color:#64748b;margin-bottom:12px">
+    Mostre este código ao porteiro para liberar o acesso ao condomínio <strong>{{ condominioSelecionado }}</strong>.
+  </p>
+  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <div style="font-size:24px;font-weight:700;letter-spacing:0.15em;padding:14px 18px;border:1px solid #d1d5db;border-radius:10px;background:#f8fafc;">
+      {{ codigoLiberacao() || '000000' }}
+    </div>
+    <button class="btn btn-secondary btn-sm" (click)="copiarCodigo()">Copiar código</button>
+  </div>
+</div>
+
 <p class="secao-titulo">Nome do condomínio</p>
 <div class="card">
   <div class="form-group">

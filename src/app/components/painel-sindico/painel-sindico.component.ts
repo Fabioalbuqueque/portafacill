@@ -50,6 +50,20 @@ export class PainelSindicoComponent {
     this.pf.selecionarCondominioAtivo(this.condominioSelecionado);
   }
 
+  codigoLiberacao(): string {
+    return this.pf.codigoLiberacao(this.condominioSelecionado);
+  }
+
+  copiarCodigo(): void {
+    const codigo = this.codigoLiberacao();
+    if (!codigo) {
+      this.pf.toast('Código não disponível.');
+      return;
+    }
+    navigator.clipboard?.writeText(codigo);
+    this.pf.toast('Código copiado!');
+  }
+
   adicionarPorteiro(): void {
     const ok = this.pf.cadastrarPorteiro(this.novoPorteiro, this.condominioSelecionado);
     if (!ok) {

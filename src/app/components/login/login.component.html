@@ -7,9 +7,12 @@
       </div>
 
       <ng-container *ngIf="modoCadastroSindico(); else fluxoLogin">
+        <button class="btn-link" style="margin-bottom:12px;display:block;text-align:left" (click)="voltarLogin()">
+          ← Voltar
+        </button>
         <div class="form-group">
-          <label>Nome do síndico</label>
-          <input [(ngModel)]="nomeSindico" placeholder="Ex: Maria Oliveira" />
+          <label>Email do síndico</label>
+          <input [(ngModel)]="nomeSindico" placeholder="Ex: nome@empresa.com" />
         </div>
         <div class="form-group">
           <label>Nome do condomínio</label>
@@ -44,6 +47,10 @@
           </select>
         </div>
         <div class="form-group">
+          <label>Código de liberação</label>
+          <input [(ngModel)]="codigoLiberacaoPorteiro" placeholder="Peça o código ao síndico" />
+        </div>
+        <div class="form-group">
           <label>Seu nome</label>
           <select [(ngModel)]="nome" [disabled]="!pf.temPorteiroCadastrado() || !condominioPorteiroValido()">
             <option value="">Selecione</option>
@@ -69,8 +76,8 @@
 
       <ng-container *ngIf="tipo() === 'sindico'">
         <div class="form-group">
-          <label>Nome do síndico</label>
-          <input [(ngModel)]="loginNomeSindico" placeholder="Digite seu nome" />
+          <label>Email do síndico</label>
+          <input [(ngModel)]="loginNomeSindico" placeholder="Digite seu email" />
         </div>
         <div class="form-group">
           <label>Senha do síndico</label>
@@ -94,6 +101,9 @@
 <ng-container *ngIf="tela() === 'recuperar'">
   <div class="login-wrap">
     <div class="login-box">
+      <button class="btn-link" style="margin-bottom:12px;display:block;text-align:left" (click)="voltarLogin()">
+        ← Voltar
+      </button>
       <div class="login-logo">
         <h1>PortaFácil</h1>
         <p>Recuperar senha</p>
