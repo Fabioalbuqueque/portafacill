@@ -1,5 +1,5 @@
 import { Injectable, signal, computed, effect } from '@angular/core';
-import { Firestore, doc, getDoc, setDoc } from '@angular/fire/firestore';
+import { Firestore, doc, setDoc, onSnapshot } from '@angular/fire/firestore';
 import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from '@angular/fire/auth';
 import { Sessao, Encomenda, HistoricoItem, Almoco, Cargo, Turno, ItemEntrega } from '../models';
 
@@ -71,7 +71,7 @@ export class PortafacilService {
   }));
 
   constructor(private firestore: Firestore, private auth: Auth) {
-    this.loadFirebaseState().then(() => this.syncFirestore());
+    this.listenFirebaseState().then(() => this.syncFirestore());
   }
 
   private buildFirebaseState(): FirebaseState {
@@ -130,21 +130,32 @@ export class PortafacilService {
     this.tela.set(data.tela || 'login');
   }
 
-  private async loadFirebaseState(): Promise<void> {
-    try {
-      const snap = await getDoc(this.stateDocPath);
-      if (snap.exists()) {
-        console.log('Firebase: estado carregado com sucesso.');
-        this.applyFirebaseState(snap.data() as FirebaseState);
-      } else {
-        await setDoc(this.stateDocPath, this.buildFirebaseState());
-        console.log('Firebase: estado inicial gravado.');
-      }
-    } catch (error) {
-      console.error('Falha ao carregar estado do Firebase', error);
-    } finally {
-      this.firebaseReady.set(true);
-    }
+  private async listenFirebaseState(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      onSnapshot(
+        this.stateDocPath,
+        async (snap) => {
+          if (snap.exists()) {
+            console.log('Firebase: estado carregado com sucesso.');
+            this.applyFirebaseState(snap.data() as FirebaseState);
+          } else {
+            await setDoc(this.stateDocPath, this.buildFirebaseState());
+            console.log('Firebase: estado inicial gravado.');
+          }
+          if (!this.firebaseReady()) {
+            this.firebaseReady.set(true);
+            resolve();
+          }
+        },
+        (error) => {
+          console.error('Falha na escuta do Firebase', error);
+          if (!this.firebaseReady()) {
+            this.firebaseReady.set(true);
+            resolve();
+          }
+        }
+      );
+    });
   }
 
   private syncFirestore() {
