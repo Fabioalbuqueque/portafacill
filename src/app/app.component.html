@@ -2,4 +2,6 @@
 <app-lock     *ngIf="pf.tela() === 'lock'"></app-lock>
 <app-portaria *ngIf="pf.tela() === 'app'"></app-portaria>
 
+<div class="status-bar" *ngIf="!pf.firebaseReady()">Sincronizando dados...</div>
+<div class="status-bar ready" *ngIf="pf.firebaseReady()">Dados sincronizados com Firebase</div>
 <div class="toast" *ngIf="pf.toastMsg()">{{ pf.toastMsg() }}</div>

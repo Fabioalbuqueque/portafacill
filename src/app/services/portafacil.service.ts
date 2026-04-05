@@ -36,6 +36,7 @@ export class PortafacilService {
   sessao   = signal<Sessao | null>(null);
   tela     = signal<'login' | 'lock' | 'app'>('login');
   toastMsg = signal<string>('');
+  firebaseReady = signal(false);
 
   private _encomendas = signal<Map<string, Encomenda>>(new Map());
   private _historico  = signal<HistoricoItem[]>([]);
@@ -70,8 +71,7 @@ export class PortafacilService {
   }));
 
   constructor(private firestore: Firestore, private auth: Auth) {
-    this.loadFirebaseState();
-    this.syncFirestore();
+    this.loadFirebaseState().then(() => this.syncFirestore());
   }
 
   private buildFirebaseState(): FirebaseState {
@@ -130,59 +130,20 @@ export class PortafacilService {
     this.tela.set(data.tela || 'login');
   }
 
-  private loadLegacyLocalStorage(): void {
-    const enc = localStorage.getItem('pf-encomendas');
-    const hist = localStorage.getItem('pf-historico');
-    const sessao = localStorage.getItem('pf-sessao');
-    const setup = localStorage.getItem('pf-setup');
-    const nomeLegado = localStorage.getItem('pf-nome');
-
-    if (enc) {
-      this._encomendas.set(new Map(JSON.parse(enc)));
-    }
-    if (hist) {
-      this._historico.set(JSON.parse(hist));
-    }
-    if (setup) {
-      const cfg = JSON.parse(setup);
-      this._nomeCondominio.set((cfg?.nomeCondominio || '').trim());
-      this._senhaSindico.set((cfg?.senhaSindico || this.SENHA_PADRAO_SINDICO).trim());
-      this._nomeSindico.set((cfg?.nomeSindico || 'Síndico').trim());
-      this._whatsSindico.set((cfg?.whatsSindico || '').trim());
-      this._porteiros.set(Array.isArray(cfg?.porteiros) ? cfg.porteiros : []);
-      this._condominios.set(Array.isArray(cfg?.condominios) ? cfg.condominios : []);
-      this._porteirosPorCondominio.set(cfg?.porteirosPorCondominio || {});
-      this._sindicos.set(Array.isArray(cfg?.sindicos) ? cfg.sindicos : []);
-      this._cadastroInicialFeito.set(cfg?.cadastroInicialFeito === true);
-      if (this._sindicos().length > 0) {
-        this._cadastroInicialFeito.set(true);
-      }
-    } else if (nomeLegado) {
-      this._nomeCondominio.set(nomeLegado);
-      this._condominios.set([nomeLegado]);
-      this._porteirosPorCondominio.set({ [nomeLegado]: [] });
-      this._cadastroInicialFeito.set(false);
-    }
-    if (sessao) {
-      this.sessao.set(JSON.parse(sessao));
-      this.tela.set('login');
-    }
-  }
-
   private async loadFirebaseState(): Promise<void> {
     try {
       const snap = await getDoc(this.stateDocPath);
       if (snap.exists()) {
         console.log('Firebase: estado carregado com sucesso.');
         this.applyFirebaseState(snap.data() as FirebaseState);
-        return;
+      } else {
+        await setDoc(this.stateDocPath, this.buildFirebaseState());
+        console.log('Firebase: estado inicial gravado.');
       }
-      this.loadLegacyLocalStorage();
-      await setDoc(this.stateDocPath, this.buildFirebaseState());
-      console.log('Firebase: estado inicial gravado.');
     } catch (error) {
       console.error('Falha ao carregar estado do Firebase', error);
-      this.loadLegacyLocalStorage();
+    } finally {
+      this.firebaseReady.set(true);
     }
   }
 
