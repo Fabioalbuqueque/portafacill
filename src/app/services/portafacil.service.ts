@@ -1,505 +1,826 @@
-import { Injectable, signal, computed, effect } from '@angular/core';
-import { Firestore, doc, setDoc, onSnapshot } from '@angular/fire/firestore';
+import { Injectable, signal, computed, effect, OnDestroy } from '@angular/core';
+import { Firestore, doc, setDoc, onSnapshot, Unsubscribe } from '@angular/fire/firestore';
 import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from '@angular/fire/auth';
 import { Sessao, Encomenda, HistoricoItem, Almoco, Cargo, Turno, ItemEntrega } from '../models';
+import { collection, addDoc, deleteDoc, doc as docRef, writeBatch } from '@angular/fire/firestore';
 
 type FirebaseItemEntrega = Omit<ItemEntrega, 'ts'> & { ts: string };
 type FirebaseEncomenda = Omit<Encomenda, 'itens' | 'ts'> & { itens: FirebaseItemEntrega[]; ts: string };
 type FirebaseHistoricoItem = Omit<HistoricoItem, 'ts'> & { ts: string };
 type FirebaseAlmoco = Omit<Almoco, 'tsSaida' | 'tsRetorno'> & { tsSaida: string; tsRetorno?: string };
 
-type FirebaseState = {
-  encomendas: FirebaseEncomenda[];
-  historico: FirebaseHistoricoItem[];
-  moradores: Record<string, string>;
-  setup: {
-    nomeCondominio: string;
-    senhaSindico: string;
-    nomeSindico: string;
-    whatsSindico: string;
-    porteiros: string[];
-    condominios: string[];
-    porteirosPorCondominio: Record<string, string[]>;
-    sindicos: Array<{ nome: string; senha: string; whats: string; condominio: string }>;
-    cadastroInicialFeito: boolean;
-  };
-  almoco: FirebaseAlmoco | null;
-  sessao: Sessao | null;
-  tela: 'login' | 'lock' | 'app';
+type AppState = {
+  encomendas: Map<string, Encomenda>;
+  historico: HistoricoItem[];
+  moradores: Map<string, string>;
+  porteiros: string[];
+  porteirosPorCondominio: Record<string, string[]>;
+  condominios: string[];
+  sindicos: Array<{ nome: string; senha: string; whats: string; condominio: string }>;
+  nomeCondominio: string;
+  senhaSindico: string;
+  nomeSindico: string;
+  whatsSindico: string;
+  cadastroInicialFeito: boolean;
+  almoco: Almoco | null;
 };
 
 @Injectable({ providedIn: 'root' })
-export class PortafacilService {
+export class PortafacilService implements OnDestroy {
   private readonly SENHA_PADRAO_SINDICO = '1234';
-  private readonly stateDocPath = doc(this.firestore, 'portafacil', 'state');
+  private readonly MIN_SENHA = 4;
+  private readonly MIN_NOME_CONDOMINIO = 3;
+  private readonly MIN_WHATSAPP = 10;
+  private readonly MIN_NOME_PORTEIRO = 2;
 
-  sessao   = signal<Sessao | null>(null);
-  tela     = signal<'login' | 'lock' | 'app'>('login');
+  // ── Signals Públicos ──────────────────────────────────
+  sessao = signal<Sessao | null>(null);
+  tela = signal<'login' | 'lock' | 'app'>('login');
   toastMsg = signal<string>('');
   firebaseReady = signal(false);
 
-  private _encomendas = signal<Map<string, Encomenda>>(new Map());
-  private _historico  = signal<HistoricoItem[]>([]);
-  private _moradores  = signal<Map<string, string>>(new Map());
-  private _almoco     = signal<Almoco | null>(null);
-  private _porteiros  = signal<string[]>([]);
-  private _porteirosPorCondominio = signal<Record<string, string[]>>({});
-  private _condominios = signal<string[]>([]);
-  private _sindicos = signal<Array<{ nome: string; senha: string; whats: string; condominio: string }>>([]);
-  private _nomeCondominio = signal<string>('');
-  private _senhaSindico = signal<string>(this.SENHA_PADRAO_SINDICO);
-  private _nomeSindico = signal<string>('Síndico');
-  private _whatsSindico = signal<string>('');
-  private _cadastroInicialFeito = signal<boolean>(false);
+  // ── State centralizado ────────────────────────────────
+  private state = signal<AppState>({
+    encomendas: new Map(),
+    historico: [],
+    moradores: new Map(),
+    porteiros: [],
+    porteirosPorCondominio: {},
+    condominios: [],
+    sindicos: [],
+    nomeCondominio: '',
+    senhaSindico: this.SENHA_PADRAO_SINDICO,
+    nomeSindico: 'Síndico',
+    whatsSindico: '',
+    cadastroInicialFeito: false,
+    almoco: null,
+  });
 
+  // ── Computed Signals (filtrados por condomínio ativo) ──
   encomendas = computed(() => {
     const condominio = this.condominioAtivo();
+    const st = this.state();
     return new Map(
-      Array.from(this._encomendas().entries()).filter(([, e]) => e.condominio === condominio)
+      Array.from(st.encomendas.entries()).filter(([, e]) => e.condominio === condominio)
     );
   });
-  historico  = computed(() => {
-    const condominio = this.condominioAtivo();
-    return this._historico().filter(h => h.condominio === condominio);
-  });
-  almoco     = computed(() => this._almoco());
 
-  stats = computed(() => ({
-    totalApts:  this.encomendas().size,
+  historico = computed(() => {
+    const condominio = this.condominioAtivo();
+    return this.state().historico.filter(h => h.condominio === condominio);
+  });
+
+  almoco = computed(() => this.state().almoco);
+
+   stats = computed(() => ({
+    totalApts: this.encomendas().size,
     totalItens: Array.from(this.encomendas().values()).reduce((s, e) => s + e.quantidade, 0),
-    retirados:  this.historico().filter(h => h.tipo === 'retirada').length,
+    retirados: this.historico().filter(h => h.tipo === 'retirada').length,
   }));
 
+  // Computed para condomínio ativo (para efeitos reativos)
+  private condominioAtivoComputed = computed(() => this.condominioAtivo());
+
+  // ── Firebase Listener ─────────────────────────────────
+  private firebaseUnsubscribe: Unsubscribe | null = null;
+  
+
   constructor(private firestore: Firestore, private auth: Auth) {
-    this.listenFirebaseState().then(() => this.syncFirestore());
+    // Inicializa Firebase sem listener imediato
+    this.initializeFirebaseSync();
+  } 
+     /**
+   * Inicializa sincronização com Firebase
+   */
+    private initializeFirebaseSync(): void {
+    try {
+      // Não chama listenFirebaseState aqui - será chamado pelo effect quando houver condomínio
+      this.firebaseReady.set(true);
+    } catch (error) {
+      console.error('❌ Erro ao inicializar Firebase:', error);
+    }
   }
 
-  private buildFirebaseState(): FirebaseState {
-    return {
-      encomendas: Array.from(this._encomendas().values()).map(enc => ({
-        ...enc,
-        itens: enc.itens.map(item => ({ ...item, ts: item.ts.toISOString() })),
-        ts: enc.ts.toISOString(),
-      })),
-      historico: this._historico().map(item => ({ ...item, ts: item.ts.toISOString() })),
-      moradores: Object.fromEntries(this._moradores()),
-      setup: {
-        nomeCondominio: this._nomeCondominio(),
-        senhaSindico: this._senhaSindico(),
-        nomeSindico: this._nomeSindico(),
-        whatsSindico: this._whatsSindico(),
-        porteiros: this._porteiros(),
-        condominios: this._condominios(),
-        porteirosPorCondominio: this._porteirosPorCondominio(),
-        sindicos: this._sindicos(),
-        cadastroInicialFeito: this._cadastroInicialFeito(),
-      },
-      almoco: this._almoco() ? {
-        ...this._almoco()!,
-        tsSaida: this._almoco()!.tsSaida.toISOString(),
-        tsRetorno: this._almoco()!.tsRetorno?.toISOString(),
-      } : null,
-      sessao: this.sessao(),
-      tela: this.tela(),
-    };
+  ngOnDestroy(): void {
+    this.firebaseUnsubscribe?.();
   }
 
-  private applyFirebaseState(data: FirebaseState): void {
-    this._encomendas.set(new Map(data.encomendas.map(enc => [enc.id, {
-      ...enc,
-      itens: enc.itens.map(item => ({ ...item, ts: new Date(item.ts) })),
-      ts: new Date(enc.ts),
-    }])));
-    this._historico.set(data.historico.map(item => ({ ...item, ts: new Date(item.ts) })));
-    this._moradores.set(new Map(Object.entries(data.moradores ?? {})));
-    this._nomeCondominio.set(data.setup.nomeCondominio || '');
-    this._senhaSindico.set(data.setup.senhaSindico || this.SENHA_PADRAO_SINDICO);
-    this._nomeSindico.set(data.setup.nomeSindico || 'Síndico');
-    this._whatsSindico.set(data.setup.whatsSindico || '');
-    this._porteiros.set(data.setup.porteiros || []);
-    this._condominios.set(data.setup.condominios || []);
-    this._porteirosPorCondominio.set(data.setup.porteirosPorCondominio || {});
-    this._sindicos.set(data.setup.sindicos || []);
-    this._cadastroInicialFeito.set(data.setup.cadastroInicialFeito === true);
-    this._almoco.set(data.almoco ? {
-      ...data.almoco,
-      tsSaida: new Date(data.almoco.tsSaida),
-      tsRetorno: data.almoco.tsRetorno ? new Date(data.almoco.tsRetorno) : undefined,
-    } : null);
-    this.sessao.set(data.sessao || null);
-    this.tela.set(data.tela || 'login');
+ 
+  /**
+   * Obtém o caminho do condomínio ativo no Firestore
+   */
+  private getCondominioPath(): string {
+    const condominio = this.condominioAtivo().toLowerCase().replace(/\s+/g, '_');
+    return `condominios/${condominio}`;
   }
 
-  private async listenFirebaseState(): Promise<void> {
-    return new Promise<void>((resolve) => {
-      onSnapshot(
-        this.stateDocPath,
-        async (snap) => {
-          if (snap.exists()) {
-            console.log('Firebase: estado carregado com sucesso.');
-            this.applyFirebaseState(snap.data() as FirebaseState);
-          } else {
-            await setDoc(this.stateDocPath, this.buildFirebaseState());
-            console.log('Firebase: estado inicial gravado.');
-          }
-          if (!this.firebaseReady()) {
-            this.firebaseReady.set(true);
-            resolve();
+     /**
+   * Escuta mudanças em tempo real das encomendas
+   */
+  private listenFirebaseState(): void {
+    const condominio = this.condominioAtivo();
+    if (!condominio.trim()) {
+      console.log('⏸️ Listener Firebase pausado - nenhum condomínio ativo');
+      return;
+    }
+
+    try {
+      const path = this.getCondominioPath();
+      const encomendasRef = collection(this.firestore, `${path}/encomendas`);
+
+      // Unsubscribe do listener anterior se existir
+      this.firebaseUnsubscribe?.();
+
+      // Nova inscrição
+      this.firebaseUnsubscribe = onSnapshot(
+        encomendasRef,
+        (snapshot) => {
+          try {
+            const map = new Map<string, Encomenda>();
+
+            snapshot.forEach(doc => {
+              const data = doc.data();
+              if (!this.isValidEncomenda(data)) return;
+
+              map.set(doc.id, {
+                ...data,
+                ts: new Date(data['ts']),
+                itens: (data['itens'] || []).map((i: any) => ({
+                  ...i,
+                  ts: new Date(i['ts'])
+                }))
+              } as Encomenda);
+            });
+
+            this.updateState({ encomendas: map });
+            console.log('🔥 Tempo real ATIVO (encomendas)', map.size, 'itens');
+          } catch (error) {
+            console.error('❌ Erro ao processar snapshot:', error);
           }
         },
         (error) => {
-          console.error('Falha na escuta do Firebase', error);
-          if (!this.firebaseReady()) {
-            this.firebaseReady.set(true);
-            resolve();
-          }
+          console.error('❌ Erro no listener Firebase:', error);
         }
       );
-    });
+    } catch (error) {
+      console.error('❌ Erro ao configurar listener:', error);
+    }
   }
 
-  private syncFirestore() {
-    effect(() => {
-      setDoc(this.stateDocPath, this.buildFirebaseState())
-        .then(() => console.log('Firebase: estado salvo com sucesso.'))
-        .catch(error => {
-          console.error('Falha ao salvar estado no Firebase', error);
-        });
-    });
+  /**
+   * Valida estrutura de encomenda do Firebase
+   */
+  private isValidEncomenda(data: any): boolean {
+    return data && 
+           typeof data === 'object' && 
+           data['id'] && 
+           data['bloco'] && 
+           data['apto'] && 
+           data['ts'];
+  }
+  /**
+   * Atualiza estado centralizado
+   */
+  private updateState(partial: Partial<AppState>): void {
+    this.state.update(s => ({ ...s, ...partial }));
   }
 
-  private async signInSindico(email: string, senha: string): Promise<boolean> {
+  // ── AUTH ──────────────────────────────────────────────
+
+  /**
+   * Autentica porteiro no Firebase e obtém sessão
+   */
+  logarPorteiro(nome: string, cargo: Cargo, turno: Turno, condominioNome?: string): void {
+    if (!nome?.trim()) {
+      this.toast('❌ Nome do porteiro é obrigatório');
+      return;
+    }
+
+    if (!this.cadastroInicialConcluido()) {
+      this.toast('⚠️ Síndico precisa concluir o cadastro inicial');
+      return;
+    }
+
+    if (!condominioNome || !this.listarCondominios().includes(condominioNome)) {
+      this.toast('❌ Selecione um condomínio válido');
+      return;
+    }
+
+    const porteiros = this.getPorteiros(condominioNome);
+    const porteiroExiste = porteiros.some(p => p.toLowerCase() === nome.toLowerCase());
+
+    if (!porteiroExiste) {
+      this.toast('❌ Porteiro não cadastrado pelo síndico');
+      return;
+    }
+
+    const predioNome = condominioNome || this.state().nomeCondominio;
+    this.updateState({ nomeCondominio: predioNome });
+    this.sessao.set({ 
+      tipo: 'porteiro', 
+      nome, 
+      cargo, 
+      turno, 
+      predioId: 'predio-1', 
+      predioNome 
+    });
+    this.tela.set('app');
+  }
+
+  /**
+   * Autentica síndico no Firebase
+   */
+  async logarSindico(email: string, senha: string): Promise<boolean> {
+    if (!email?.trim() || !senha?.trim()) {
+      this.toast('❌ Email e senha são obrigatórios');
+      return false;
+    }
+
+    if (!this.temCadastroInicial()) {
+      this.toast('⚠️ Nenhum cadastro inicial encontrado');
+      return false;
+    }
+
+    const emailLimpo = email.trim().toLowerCase();
+
     try {
-      await signInWithEmailAndPassword(this.auth, email, senha);
-      console.log('Firebase Auth: login de síndico bem-sucedido.');
+      const authOk = await this.signInSindico(emailLimpo, senha);
+      if (!authOk) return false;
+
+      const st = this.state();
+      const sindico = st.sindicos.find(
+        s => s.nome.toLowerCase() === emailLimpo && s.senha === senha
+      );
+
+      if (!sindico) {
+        console.warn('Síndico não encontrado:', emailLimpo);
+        return false;
+      }
+
+      this.updateState({
+        nomeSindico: sindico.nome,
+        senhaSindico: sindico.senha,
+        whatsSindico: sindico.whats,
+        nomeCondominio: sindico.condominio,
+      });
+
+      this.sessao.set({
+        tipo: 'sindico',
+        nome: sindico.nome,
+        cargo: 'Síndico',
+        predioId: 'predio-1',
+        predioNome: sindico.condominio,
+      });
+
+      this.tela.set('app');
       return true;
     } catch (error) {
-      console.warn('Firebase Auth: falha no login de síndico', error);
+      console.error('❌ Erro ao autenticar síndico:', error);
+      this.toast('❌ Erro na autenticação');
       return false;
     }
   }
 
-  private async criarUsuarioFirebase(email: string, senha: string): Promise<void> {
-    try {
-      await createUserWithEmailAndPassword(this.auth, email, senha);
-      console.log('Firebase Auth: usuário criado com sucesso.');
-    } catch (error) {
-      console.warn('Firebase Auth: não foi possível criar usuário', error);
-    }
+  /**
+   * Faz logout
+   */
+  sair(): void {
+    this.sessao.set(null);
+    this.tela.set('login');
+    this.updateState({ almoco: null });
   }
 
+  // ── VALIDAÇÕES ────────────────────────────────────────
+
+  private signInSindico(email: string, senha: string): Promise<boolean> {
+    return signInWithEmailAndPassword(this.auth, email, senha)
+      .then(() => {
+        console.log('✅ Firebase Auth: login bem-sucedido');
+        return true;
+      })
+      .catch((error) => {
+        console.warn('❌ Firebase Auth: falha no login', error.code);
+        return false;
+      });
+  }
+
+ private async criarUsuarioFirebase(email: string, senha: string): Promise<boolean> {
+  try {
+    await createUserWithEmailAndPassword(this.auth, email, senha);
+    console.log('✅ Usuário criado');
+    return true;
+  } catch (error: any) {
+    console.warn('⚠️ Erro ao criar usuário:', error.code);
+    
+    // Trata erro específico de email já existente
+    if (error.code === 'auth/email-already-in-use') {
+      this.toast('❌ Este email já está cadastrado');
+    } else {
+      this.toast('❌ Erro ao criar conta');
+    }
+    
+    return false;
+  }
+}
+
   private emailValido(email: string): boolean {
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+    const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return regex.test(email.trim());
   }
 
   private generateReleaseCode(input: string): string {
-    const hash = Array.from(input).reduce((acc, char) => (acc * 31 + char.charCodeAt(0)) % 1000000, 0);
+    const hash = Array.from(input).reduce(
+      (acc, char) => (acc * 31 + char.charCodeAt(0)) % 1000000,
+      0
+    );
     return hash.toString().padStart(6, '0');
   }
 
-  private findSindicoDoCondominio(condominioNome: string) {
-    const cond = condominioNome.trim().toLowerCase();
-    return this._sindicos().find(s => s.condominio.trim().toLowerCase() === cond);
+  // ── CONDOMÍNIOS ───────────────────────────────────────
+
+  /**
+   * Retorna condomínio ativo (da sessão ou configuração)
+   */
+  private condominioAtivo(): string {
+    const sessao = this.sessao();
+    if (sessao?.predioNome) return sessao.predioNome;
+    return this.state().nomeCondominio.trim();
   }
 
+  /**
+   * Verifica se tem cadastro inicial
+   */
+  temCadastroInicial(): boolean {
+    return this.state().cadastroInicialFeito;
+
+    
+  }
+  
+
+  /**
+   * Verifica se cadastro está completo (tem condominios e porteiros)
+   */
+  cadastroInicialConcluido(): boolean {
+    const st = this.state();
+    return st.condominios.length > 0 && this.temPorteiroCadastrado();
+  }
+
+  /**
+   * Cadastra sindico e condominio inicial
+   */
+  /**
+ * Cadastra sindico e condominio inicial
+ */
+async cadastrarInicial(
+  emailSindico: string,
+  senhaSindico: string,
+  nomeCondominio: string,
+  whatsSindico: string
+): Promise<boolean> {
+  // Validações
+  const emailLimpo = emailSindico.trim();
+  const senhaLimpa = senhaSindico.trim();
+  const nomeCondLimpo = nomeCondominio.trim();
+  const whatsLimpo = whatsSindico.replace(/\D/g, '');
+
+  if (!this.emailValido(emailLimpo)) {
+    this.toast('❌ Email inválido');
+    return false;
+  }
+  if (senhaLimpa.length < this.MIN_SENHA) {
+    this.toast(`❌ Senha deve ter no mínimo ${this.MIN_SENHA} caracteres`);
+    return false;
+  }
+  if (nomeCondLimpo.length < this.MIN_NOME_CONDOMINIO) {
+    this.toast(`❌ Nome deve ter no mínimo ${this.MIN_NOME_CONDOMINIO} caracteres`);
+    return false;
+  }
+  if (whatsLimpo.length < this.MIN_WHATSAPP) {
+    this.toast(`❌ WhatsApp inválido (${this.MIN_WHATSAPP} dígitos)`);
+    return false;
+  }
+
+  try {
+    // Cria usuário Firebase (agora aguardando o resultado)
+    const usuarioCriado = await this.criarUsuarioFirebase(emailLimpo, senhaLimpa);
+    
+    if (!usuarioCriado) {
+      return false; // Falha na criação do usuário
+    }
+
+    const st = this.state();
+    const sindicos = [...st.sindicos];
+    const idx = sindicos.findIndex(
+      s =>
+        s.nome.toLowerCase() === emailLimpo.toLowerCase() &&
+        s.condominio.toLowerCase() === nomeCondLimpo.toLowerCase()
+    );
+
+    const novo = {
+      nome: emailLimpo,
+      senha: senhaLimpa,
+      whats: whatsLimpo,
+      condominio: nomeCondLimpo,
+    };
+
+    if (idx >= 0) sindicos[idx] = novo;
+    else sindicos.push(novo);
+
+    const condominios = this.listarCondominios();
+    if (!condominios.some(c => c.toLowerCase() === nomeCondLimpo.toLowerCase())) {
+      condominios.push(nomeCondLimpo);
+    }
+
+    const porteirosPorCondominio = { ...st.porteirosPorCondominio };
+    if (!porteirosPorCondominio[nomeCondLimpo]) {
+      porteirosPorCondominio[nomeCondLimpo] = [];
+    }
+
+    this.updateState({
+      sindicos,
+      condominios,
+      porteirosPorCondominio,
+      nomeSindico: emailLimpo,
+      senhaSindico: senhaLimpa,
+      nomeCondominio: nomeCondLimpo,
+      whatsSindico: whatsLimpo,
+      cadastroInicialFeito: true,
+    });
+
+    this.toast('✅ Cadastro inicial concluído!');
+    return true;
+  } catch (error) {
+    console.error('❌ Erro ao cadastrar:', error);
+    this.toast('❌ Erro inesperado ao cadastrar');
+    return false;
+  }
+}
+
+  /**
+   * Reinicia cadastro
+   */
+  reiniciarCadastroInicial(): void {
+    this.sessao.set(null);
+    this.tela.set('login');
+    this.toast('Preencha os dados para cadastrar um novo síndico');
+  }
+
+  /**
+   * Lista condominios válidos
+   */
+  listarCondominios(): string[] {
+    const lista = this.state().condominios
+      .map(c => c.trim())
+      .filter(c => c.length >= this.MIN_NOME_CONDOMINIO && c.toLowerCase() !== 'selecione');
+    return Array.from(new Set(lista));
+  }
+
+  /**
+   * Adiciona novo condominio
+   */
+  adicionarCondominio(nome: string): boolean {
+    const n = nome.trim();
+    if (n.length < this.MIN_NOME_CONDOMINIO) {
+      this.toast(`❌ Mínimo ${this.MIN_NOME_CONDOMINIO} caracteres`);
+      return false;
+    }
+
+    const lista = this.listarCondominios();
+    const existe = lista.some(c => c.toLowerCase() === n.toLowerCase());
+    if (existe) {
+      this.toast('❌ Condominio já existe');
+      return false;
+    }
+
+    const st = this.state();
+    const porteirosPorCondominio = { ...st.porteirosPorCondominio };
+    porteirosPorCondominio[n] = [];
+
+    this.updateState({
+      condominios: [...lista, n],
+      porteirosPorCondominio,
+      nomeCondominio: n,
+    });
+
+    this.toast(`✅ Condomínio "${n}" adicionado!`);
+    return true;
+  }
+
+  /**
+   * Atualiza nome do condominio
+   */
+  atualizarNomeCondominio(nome: string): void {
+    const novoNome = nome.trim();
+    if (!novoNome) {
+      this.toast('❌ Nome não pode estar vazio');
+      return;
+    }
+
+    const st = this.state();
+    const atual = st.nomeCondominio.trim();
+
+    if (atual.toLowerCase() === novoNome.toLowerCase()) {
+      this.updateState({ nomeCondominio: novoNome });
+      const sessaoAtual = this.sessao();
+      if (sessaoAtual) {
+        this.sessao.set({ ...sessaoAtual, predioNome: novoNome });
+      }
+      return;
+    }
+
+    try {
+      const lista = this.listarCondominios();
+      const idx = lista.findIndex(c => c === atual);
+
+      const porteirosPorCondominio = { ...st.porteirosPorCondominio };
+      if (idx >= 0) {
+        lista[idx] = novoNome;
+        porteirosPorCondominio[novoNome] = porteirosPorCondominio[atual] || [];
+        delete porteirosPorCondominio[atual];
+      } else {
+        lista.push(novoNome);
+        porteirosPorCondominio[novoNome] = [];
+      }
+
+      // Atualiza encomendas
+      const encomendas = new Map(st.encomendas);
+      Array.from(encomendas.entries()).forEach(([chave, enc]) => {
+        if (enc.condominio === atual) {
+          const novoId = this.chave(enc.bloco, enc.apto, novoNome);
+          encomendas.delete(chave);
+          encomendas.set(novoId, { ...enc, id: novoId, condominio: novoNome });
+        }
+      });
+
+      // Atualiza historico
+      const historico = st.historico.map(item =>
+        item.condominio === atual ? { ...item, condominio: novoNome } : item
+      );
+
+      // Atualiza sindicos
+      const sindicos = st.sindicos.map(sindico =>
+        sindico.condominio === atual ? { ...sindico, condominio: novoNome } : sindico
+      );
+
+      this.updateState({
+        condominios: Array.from(new Set(lista)),
+        porteirosPorCondominio,
+        encomendas,
+        historico,
+        sindicos,
+        nomeCondominio: novoNome,
+      });
+
+      const sessaoAtual = this.sessao();
+      if (sessaoAtual) {
+        this.sessao.set({ ...sessaoAtual, predioNome: novoNome });
+      }
+
+      this.toast(`✅ Nome atualizado para "${novoNome}"!`);
+    } catch (error) {
+      console.error('❌ Erro ao atualizar condomínio:', error);
+      this.toast('❌ Erro ao atualizar');
+    }
+  }
+
+  /**
+   * Seleciona condominio ativo
+   */
+  selecionarCondominioAtivo(nome: string): void {
+    const n = nome.trim();
+    if (!n || !this.listarCondominios().includes(n)) {
+      this.toast('❌ Condomínio inválido');
+      return;
+    }
+
+    this.updateState({ nomeCondominio: n });
+    const s = this.sessao();
+    if (s) this.sessao.set({ ...s, predioNome: n });
+  }
+
+  /**
+   * Retorna nome do condominio atual
+   */
+  getNomeCondominio(): string {
+    const atual = this.state().nomeCondominio.trim();
+    if (atual) return atual;
+    const lista = this.listarCondominios();
+    return lista[0] || '❌ Condomínio não cadastrado';
+  }
+
+  // ── PORTEIROS ─────────────────────────────────────────
+
+  /**
+   * Lista porteiros de um condominio
+   */
+  getPorteiros(condominioNome?: string): string[] {
+    const cond = (condominioNome || this.state().nomeCondominio).trim();
+    if (!cond) return [];
+
+    const map = this.state().porteirosPorCondominio;
+    const lista = map[cond] || [];
+    return Array.from(new Set(
+      lista.map(p => p.trim()).filter(p => p.length >= this.MIN_NOME_PORTEIRO)
+    ));
+  }
+
+  /**
+   * Cadastra novo porteiro
+   */
+  cadastrarPorteiro(nome: string, condominioNome?: string): boolean {
+    const n = nome.trim();
+    const cond = (condominioNome || this.state().nomeCondominio).trim();
+
+    if (n.length < this.MIN_NOME_PORTEIRO) {
+      this.toast(`❌ Mínimo ${this.MIN_NOME_PORTEIRO} caracteres`);
+      return false;
+    }
+    if (!cond) {
+      this.toast('❌ Condomínio inválido');
+      return false;
+    }
+
+    const lista = this.getPorteiros(cond);
+    if (lista.some(p => p.toLowerCase() === n.toLowerCase())) {
+      this.toast('❌ Porteiro já cadastrado');
+      return false;
+    }
+
+    try {
+      const st = this.state();
+      const map = { ...st.porteirosPorCondominio };
+      map[cond] = [...lista, n];
+
+      const porteiros = Array.from(
+        new Set(Object.values(map).flat())
+      );
+
+      this.updateState({
+        porteirosPorCondominio: map,
+        porteiros,
+      });
+
+      this.toast(`✅ Porteiro "${n}" cadastrado!`);
+      return true;
+    } catch (error) {
+      console.error('❌ Erro ao cadastrar porteiro:', error);
+      this.toast('❌ Erro ao cadastrar');
+      return false;
+    }
+  }
+
+  /**
+   * Remove porteiro
+   */
+  removerPorteiro(nome: string, condominioNome?: string): void {
+    const cond = (condominioNome || this.state().nomeCondominio).trim();
+    if (!cond) return;
+
+    try {
+      const st = this.state();
+      const map = { ...st.porteirosPorCondominio };
+      map[cond] = (map[cond] || []).filter(p => p !== nome);
+
+      const porteiros = Array.from(new Set(Object.values(map).flat()));
+
+      this.updateState({
+        porteirosPorCondominio: map,
+        porteiros,
+      });
+
+      this.toast(`✅ Porteiro removido`);
+    } catch (error) {
+      console.error('❌ Erro ao remover porteiro:', error);
+    }
+  }
+
+  /**
+   * Verifica se tem porteiro cadastrado
+   */
+  temPorteiroCadastrado(): boolean {
+    const st = this.state();
+    return Object.values(st.porteirosPorCondominio).some(lista => lista.length > 0);
+  }
+
+  // ── WHATSAPP ──────────────────────────────────────────
+
+  /**
+   * Abre WhatsApp com mensagem pré-preenchida
+   */
+  abrirWhatsApp(numero: string, mensagem: string): void {
+    if (!numero?.trim() || !mensagem?.trim()) return;
+
+    try {
+      const numLimpo = numero.replace(/\D/g, '');
+      const url = `https://wa.me/55${numLimpo}?text=${encodeURIComponent(mensagem)}`;
+      window.open(url, '_blank');
+    } catch (error) {
+      console.error('❌ Erro ao abrir WhatsApp:', error);
+    }
+  }
+
+  /**
+   * Retorna What's do sindico
+   */
+  getWhatsSindico(): string {
+    return this.state().whatsSindico;
+  }
+
+  /**
+   * Retorna What's mascarado
+   */
+  getWhatsSindicoMascara(): string {
+    const n = this.state().whatsSindico;
+    if (!n) return '❌ não cadastrado';
+    if (n.length <= 4) return n;
+    return `${n.slice(0, 2)}*****${n.slice(-4)}`;
+  }
+
+  // ── LIBRAÇÃO ───────────────────────────────────────────
+
+  /**
+   * Gera código de liberação
+   */
   codigoLiberacao(condominioNome?: string): string {
     const condominio = (condominioNome || this.condominioAtivo()).trim();
     if (!condominio) return '';
-    const sindico = this.findSindicoDoCondominio(condominio);
-    const senha = sindico ? sindico.senha : this._senhaSindico().trim();
+
+    const st = this.state();
+    const sindico = st.sindicos.find(
+      s => s.condominio.toLowerCase() === condominio.toLowerCase()
+    );
+
+    const senha = sindico ? sindico.senha : st.senhaSindico.trim();
     const chave = `${condominio.toLowerCase()}:${senha}`;
     return this.generateReleaseCode(chave);
   }
 
+  /**
+   * Verifica código de liberação
+   */
   verificarCodigoLiberacao(condominioNome: string, codigo: string): boolean {
     const esperado = this.codigoLiberacao(condominioNome);
     return codigo.trim() === esperado;
   }
 
-  // ── WHATSAPP ─────────────────────────────────────────────────
-  abrirWhatsApp(numero: string, mensagem: string) {
-    if (!numero) return;
+  // ── ALMOÇO ────────────────────────────────────────────
 
-    const numLimpo = numero.replace(/\D/g, '');
-    const url = `https://wa.me/55${numLimpo}?text=${encodeURIComponent(mensagem)}`;
-    window.open(url, '_blank');
-  }
-
-  // ── Auth ─────────────────────────────────────────────────────
-  private condominioAtivo(): string {
-    const sessao = this.sessao();
-    if (sessao?.predioNome) return sessao.predioNome;
-    return this._nomeCondominio().trim();
-  }
-
-  logarPorteiro(nome: string, cargo: Cargo, turno: Turno, condominioNome?: string): void {
-    if (!this.cadastroInicialConcluido()) {
-      this.toast('Síndico precisa concluir o cadastro inicial.');
-      return;
-    }
-    if (!condominioNome || !this.listarCondominios().includes(condominioNome)) {
-      this.toast('Selecione um condomínio válido.');
-      return;
-    }
-    const porteiros = this.getPorteiros(condominioNome);
-    const porteiroExiste = porteiros.some(p => p.toLowerCase() === nome.toLowerCase());
-    if (!porteiroExiste) {
-      this.toast('Porteiro não cadastrado pelo síndico.');
-      return;
-    }
-    const predioNome = condominioNome || this._nomeCondominio();
-    this._nomeCondominio.set(predioNome);
-    this.sessao.set({ tipo: 'porteiro', nome, cargo, turno, predioId: 'predio-1', predioNome });
-    this.tela.set('app');
-  }
-
-  async logarSindico(email: string, senha: string): Promise<boolean> {
-    if (!this.temCadastroInicial()) return false;
-    const emailLimpo = email.trim().toLowerCase();
-    const authOk = await this.signInSindico(emailLimpo, senha);
-    if (!authOk) return false;
-
-    const sindico = this._sindicos().find(s => s.nome.trim().toLowerCase() === emailLimpo && s.senha === senha);
-    if (!sindico) {
-      console.warn('Síndico não encontrado no estado local para o email', emailLimpo);
-      return false;
-    }
-
-    this._nomeSindico.set(sindico.nome);
-    this._senhaSindico.set(sindico.senha);
-    this._whatsSindico.set(sindico.whats);
-    this._nomeCondominio.set(sindico.condominio);
-    const predioNome = sindico.condominio;
-    this.sessao.set({ tipo: 'sindico', nome: sindico.nome, cargo: 'Síndico', predioId: 'predio-1', predioNome });
-    this.tela.set('app');
-    return true;
-  }
-
-  sair(): void {
-    this.sessao.set(null);
-    this.tela.set('login');
-    this._almoco.set(null);
-  }
-
-  // ── Condomínio ───────────────────────────────────────────────
-  temCadastroInicial(): boolean {
-    return this._cadastroInicialFeito();
-  }
-
-  cadastroInicialConcluido(): boolean {
-    return this.listarCondominios().length > 0 && this.temPorteiroCadastrado();
-  }
-
-  cadastrarInicial(emailSindico: string, senhaSindico: string, nomeCondominio: string, whatsSindico: string): boolean {
-    const emailSindicoLimpo = emailSindico.trim();
-    const senhaLimpa = senhaSindico.trim();
-    const nomeCondominioLimpo = nomeCondominio.trim();
-    const whatsLimpo = whatsSindico.replace(/\D/g, '');
-    if (!this.emailValido(emailSindicoLimpo)) return false;
-    if (senhaLimpa.length < 4) return false;
-    if (nomeCondominioLimpo.length < 3) return false;
-    if (whatsLimpo.length < 10) return false;
-
-    this.criarUsuarioFirebase(emailSindicoLimpo, senhaLimpa);
-
-    const sindicos = [...this._sindicos()];
-    const idx = sindicos.findIndex(
-      s =>
-        s.nome.trim().toLowerCase() === emailSindicoLimpo.toLowerCase() &&
-        s.condominio.trim().toLowerCase() === nomeCondominioLimpo.toLowerCase()
-    );
-    const novo = { nome: emailSindicoLimpo, senha: senhaLimpa, whats: whatsLimpo, condominio: nomeCondominioLimpo };
-    if (idx >= 0) sindicos[idx] = novo;
-    else sindicos.push(novo);
-    this._sindicos.set(sindicos);
-
-    const condominios = this.listarCondominios();
-    if (!condominios.some(c => c.toLowerCase() === nomeCondominioLimpo.toLowerCase())) {
-      this._condominios.set([...condominios, nomeCondominioLimpo]);
-    }
-    const map = { ...this._porteirosPorCondominio() };
-    if (!map[nomeCondominioLimpo]) map[nomeCondominioLimpo] = [];
-    this._porteirosPorCondominio.set(map);
-    this._porteiros.set(Array.from(new Set(Object.values(map).flat())));
-
-    this._nomeSindico.set(emailSindicoLimpo);
-    this._senhaSindico.set(senhaLimpa);
-    this._nomeCondominio.set(nomeCondominioLimpo);
-    this._whatsSindico.set(whatsLimpo);
-    this._cadastroInicialFeito.set(true);
-    this.toast('Cadastro inicial concluído!');
-    return true;
-  }
-
-  reiniciarCadastroInicial(): void {
-    this.sessao.set(null);
-    this.tela.set('login');
-    this.toast('Preencha os dados para cadastrar um novo síndico.');
-  }
-
-  getWhatsSindico(): string {
-    return this._whatsSindico();
-  }
-
-  getWhatsSindicoMascara(): string {
-    const n = this._whatsSindico();
-    if (!n) return 'não cadastrado';
-    if (n.length <= 4) return n;
-    return `${n.slice(0, 2)}*****${n.slice(-4)}`;
-  }
-
-  listarCondominios(): string[] {
-    const lista = this._condominios()
-      .map(c => c.trim())
-      .filter(c => c.length >= 3 && c.toLowerCase() !== 'selecione');
-    return Array.from(new Set(lista));
-  }
-
-  getPorteiros(condominioNome?: string): string[] {
-    const cond = (condominioNome || this._nomeCondominio()).trim();
-    if (!cond) return [];
-    const map = this._porteirosPorCondominio();
-    const lista = map[cond] || [];
-    return Array.from(new Set(lista.map(p => p.trim()).filter(p => p.length >= 2)));
-  }
-
-  cadastrarPorteiro(nome: string, condominioNome?: string): boolean {
-    const n = nome.trim();
-    const cond = (condominioNome || this._nomeCondominio()).trim();
-    if (n.length < 2) return false;
-    if (!cond) return false;
-    const lista = this.getPorteiros(cond);
-    const existe = lista.some(p => p.toLowerCase() === n.toLowerCase());
-    if (existe) return false;
-    const map = { ...this._porteirosPorCondominio() };
-    map[cond] = [...lista, n];
-    this._porteirosPorCondominio.set(map);
-    this._porteiros.set(Array.from(new Set(Object.values(map).flat())));
-    return true;
-  }
-
-  removerPorteiro(nome: string, condominioNome?: string): void {
-    const cond = (condominioNome || this._nomeCondominio()).trim();
-    if (!cond) return;
-    const map = { ...this._porteirosPorCondominio() };
-    map[cond] = (map[cond] || []).filter(p => p !== nome);
-    this._porteirosPorCondominio.set(map);
-    this._porteiros.set(Array.from(new Set(Object.values(map).flat())));
-  }
-
-  getNomeCondominio(): string {
-    const atual = this._nomeCondominio().trim();
-    if (atual) return atual;
-    const lista = this.listarCondominios();
-    return lista[0] || 'Condomínio não cadastrado';
-  }
-
-  atualizarNomeCondominio(nome: string): void {
-    const novoNome = nome.trim();
-    if (!novoNome) return;
-    const atual = this._nomeCondominio().trim();
-    if (atual && atual.toLowerCase() === novoNome.toLowerCase()) {
-      this._nomeCondominio.set(novoNome);
-      const sessaoAtual = this.sessao();
-      if (sessaoAtual) this.sessao.set({ ...sessaoAtual, predioNome: novoNome });
-      return;
-    }
-
-    const lista = this.listarCondominios();
-    const idx = lista.findIndex(c => c === atual);
-    if (idx >= 0) {
-      lista[idx] = novoNome;
-      this._condominios.set(Array.from(new Set(lista)));
-      const map = { ...this._porteirosPorCondominio() };
-      map[novoNome] = map[atual] || [];
-      if (atual !== novoNome) delete map[atual];
-      this._porteirosPorCondominio.set(map);
-    } else {
-      this._condominios.set(Array.from(new Set([...lista, novoNome])));
-      const map = { ...this._porteirosPorCondominio() };
-      if (!map[novoNome]) map[novoNome] = [];
-      this._porteirosPorCondominio.set(map);
-    }
-
-    if (atual) {
-      this._encomendas.set(
-        new Map(
-          Array.from(this._encomendas().values()).map(enc => {
-            if (enc.condominio !== atual) return [enc.id, enc] as const;
-            const novoId = this.chave(enc.bloco, enc.apto, novoNome);
-            return [novoId, { ...enc, id: novoId, condominio: novoNome }] as const;
-          })
-        )
-      );
-
-      this._historico.set(
-        this._historico().map(item =>
-          item.condominio === atual ? { ...item, condominio: novoNome } : item
-        )
-      );
-
-      this._sindicos.set(
-        this._sindicos().map(sindico =>
-          sindico.condominio === atual ? { ...sindico, condominio: novoNome } : sindico
-        )
-      );
-    }
-
-    this._nomeCondominio.set(novoNome);
-    const s = this.sessao();
-    if (s) this.sessao.set({ ...s, predioNome: novoNome });
-    this.toast(`Nome atualizado para "${novoNome}"!`);
-  }
-
-  selecionarCondominioAtivo(nome: string): void {
-    const n = nome.trim();
-    if (!n) return;
-    if (!this.listarCondominios().includes(n)) return;
-    this._nomeCondominio.set(n);
-    const s = this.sessao();
-    if (s) this.sessao.set({ ...s, predioNome: n });
-  }
-
-  adicionarCondominio(nome: string): boolean {
-    const n = nome.trim();
-    if (n.length < 3) return false;
-    const lista = this.listarCondominios();
-    const existe = lista.some(c => c.toLowerCase() === n.toLowerCase());
-    if (existe) return false;
-    this._condominios.set([...lista, n]);
-    const map = { ...this._porteirosPorCondominio() };
-    map[n] = [];
-    this._porteirosPorCondominio.set(map);
-    if (!this._nomeCondominio().trim()) this._nomeCondominio.set(n);
-    return true;
-  }
-
-  temPorteiroCadastrado(): boolean {
-    return Object.values(this._porteirosPorCondominio()).some(lista => lista.length > 0);
-  }
-
-  // ── Almoço ───────────────────────────────────────────────────
+  /**
+   * Inicia período de almoço
+   */
   iniciarAlmoco(): void {
     const s = this.sessao();
-    if (!s) return;
-    this._almoco.set({ id: Date.now().toString(), titularNome: s.nome, substituto: '', tsSaida: new Date() });
+    if (!s) {
+      this.toast('❌ Nenhuma sessão ativa');
+      return;
+    }
+
+    this.updateState({
+      almoco: {
+        id: Date.now().toString(),
+        titularNome: s.nome,
+        substituto: '',
+        tsSaida: new Date(),
+      },
+    });
+
     this.tela.set('lock');
   }
 
+  /**
+   * Assume portaria durante almoço
+   */
   assumirPortaria(nomeSubstituto: string): void {
-    const alm = this._almoco();
-    if (!alm) return;
-    this._almoco.set({ ...alm, substituto: nomeSubstituto });
+    const nomeSubstituido = nomeSubstituto?.trim();
+    if (!nomeSubstituido) {
+      this.toast('❌ Nome do substituto é obrigatório');
+      return;
+    }
+
+    const alm = this.state().almoco;
+    if (!alm) {
+      this.toast('❌ Nenhum período de almoço ativo');
+      return;
+    }
+
+    this.updateState({
+      almoco: { ...alm, substituto: nomeSubstituido },
+    });
+
     const s = this.sessao();
-    if (s) this.sessao.set({ ...s, substituto: nomeSubstituto });
+    if (s) {
+      this.sessao.set({ ...s, substituto: nomeSubstituido });
+    }
+
     this.tela.set('app');
-    this.toast(`${nomeSubstituto} assumiu a portaria!`);
+    this.toast(`✅ ${nomeSubstituido} assumiu a portaria!`);
   }
 
-  // ── WhatsApp MSG ─────────────────────────────────────────────
+  // ── MENSAGENS ─────────────────────────────────────────
+
   private saudacao(): string {
     const h = new Date().getHours();
-    if (h >= 5  && h < 12) return 'Bom dia';
+    if (h >= 5 && h < 12) return 'Bom dia';
     if (h >= 12 && h < 18) return 'Boa tarde';
     return 'Boa noite';
   }
@@ -512,10 +833,12 @@ export class PortafacilService {
 
   buildMsgChegada(enc: Encomenda): string {
     const predioNome = this.sessao()?.predioNome || 'Condomínio';
+    const ultimoItem = enc.itens[enc.itens.length - 1];
+
     return (
       `📦 *${this.saudacao()}!! Nova Entrega na Portaria!*\n\n` +
       `🏠 *Condomínio:* ${predioNome}\n` +
-      `📋 *Item:* ${enc.itens[enc.itens.length - 1].desc}\n` +
+      `📋 *Item:* ${ultimoItem?.desc || 'Sem descrição'}\n` +
       `🏢 *Bloco:* ${enc.bloco}\n` +
       `📦 *Quantidade:* ${enc.quantidade}\n` +
       `🕐 *Data/Hora:* ${new Date(enc.ts).toLocaleString('pt-BR')}\n` +
@@ -543,6 +866,7 @@ export class PortafacilService {
 
   buildMsgRetirada(enc: Encomenda, quemRetrou: string): string {
     const predioNome = this.sessao()?.predioNome || 'Condomínio';
+
     return (
       `✅ *${this.saudacao()}!! Entrega Retirada!*\n\n` +
       `🏠 *Condomínio:* ${predioNome}\n` +
@@ -554,105 +878,254 @@ export class PortafacilService {
     );
   }
 
-  // ── Encomendas ───────────────────────────────────────────────
+  // ── ENCOMENDAS ────────────────────────────────────────
+
+  /**
+   * Gera chave única para encomenda
+   */
   chave(bloco: string, apto: string, condominioNome?: string): string {
+    const bloco_trimmed = bloco?.trim() || '';
+    const apto_trimmed = apto?.trim() || '';
     const condominio = (condominioNome || this.condominioAtivo()).trim();
-    return `${condominio}::${bloco}-${apto.trim()}`;
-  }
 
-  getWppSalvo(bloco: string, apto: string, condominioNome?: string): string {
-    return this._moradores().get(this.chave(bloco, apto, condominioNome)) || '';
-  }
-
-  registrarEncomenda(bloco: string, apto: string, wpp: string, desc: string, qtd: number): void {
-    const s = this.sessao();
-    if (!s) return;
-    const condominio = s.predioNome;
-
-    const k    = this.chave(bloco, apto, condominio);
-    const map  = new Map(this._encomendas());
-    const hist = [...this._historico()];
-
-    if (wpp) {
-      const mor = new Map(this._moradores());
-      mor.set(k, wpp);
-      this._moradores.set(mor);
+    if (!bloco_trimmed || !apto_trimmed) {
+      throw new Error('❌ Bloco e apto são obrigatórios');
     }
 
-    const eSubstituto      = !!s.substituto;
-    const responsavelNome  = eSubstituto ? s.substituto! : s.nome;
-    const responsavelCargo = eSubstituto ? null : s.cargo as string;
+    return `${condominio}::${bloco_trimmed}-${apto_trimmed}`;
+  }
 
-    let msg: string;
+  /**
+   * Retorna WhatsApp salvo do morador
+   */
+  getWppSalvo(bloco: string, apto: string, condominioNome?: string): string {
+    try {
+      const k = this.chave(bloco, apto, condominioNome);
+      return this.state().moradores.get(k) || '';
+    } catch {
+      return '';
+    }
+  }
 
-    if (map.has(k)) {
-      const enc = map.get(k)!;
-      msg = this.buildMsgNovaEntrega(enc, qtd, desc);
+  /**
+   * Registra nova encomenda
+   */
+  registrarEncomenda(
+    bloco: string,
+    apto: string,
+    wpp: string,
+    desc: string,
+    qtd: number
+  ): void {
+    try {
+      // Validações
+      if (!bloco?.trim() || !apto?.trim()) {
+        this.toast('❌ Bloco e apto são obrigatórios');
+        return;
+      }
+      if (!desc?.trim()) {
+        this.toast('❌ Descrição é obrigatória');
+        return;
+      }
+      if (qtd <= 0) {
+        this.toast('❌ Quantidade deve ser maior que 0');
+        return;
+      }
 
-      const novoItem: ItemEntrega = { desc, qtd, ts: new Date() };
+      const s = this.sessao();
+      if (!s) {
+        this.toast('❌ Nenhuma sessão ativa');
+        return;
+      }
 
-      map.set(k, {
-        ...enc,
-        quantidade: enc.quantidade + qtd,
-        itens: [...enc.itens, novoItem]
+      const condominio = s.predioNome;
+      const k = this.chave(bloco, apto, condominio);
+      const st = this.state();
+
+      // Atualiza moradores
+      const moradores = new Map(st.moradores);
+      if (wpp?.trim()) {
+        moradores.set(k, wpp);
+      }
+
+      // Prepara dados da encomenda
+      const eSubstituto = !!s.substituto;
+      const responsavelNome = eSubstituto ? s.substituto! : s.nome;
+      const responsavelCargo = eSubstituto ? null : (s.cargo as string);
+
+      const encomendas = new Map(st.encomendas);
+      const historico = [...st.historico];
+
+      let msg: string;
+
+      if (encomendas.has(k)) {
+        // Encomenda existente - adiciona item
+        const enc = encomendas.get(k)!;
+        msg = this.buildMsgNovaEntrega(enc, qtd, desc);
+
+        const novoItem: ItemEntrega = { desc, qtd, ts: new Date() };
+        encomendas.set(k, {
+          ...enc,
+          quantidade: enc.quantidade + qtd,
+          itens: [...enc.itens, novoItem],
+        });
+      } else {
+        // Nova encomenda
+        const novaEnc: Encomenda = {
+          id: k,
+          bloco,
+          apto,
+          condominio,
+          wpp: wpp ? wpp.trim() : this.getWppSalvo(bloco, apto, condominio),
+          quantidade: qtd,
+          itens: [{ desc, qtd, ts: new Date() }],
+          responsavelNome,
+          responsavelCargo,
+          eSubstituto,
+          ts: new Date(),
+          status: 'pendente',
+        };
+
+        encomendas.set(k, novaEnc);
+        msg = this.buildMsgChegada(novaEnc);
+      }
+
+      historico.unshift({
+        condominio,
+        bloco,
+        apto,
+        wpp: wpp?.trim() || '',
+        msg,
+        ts: new Date(),
+        tipo: 'chegada',
       });
 
-    } else {
-      const novaEnc: Encomenda = {
-        id: k, bloco, apto,
-        condominio,
-        wpp: wpp || this.getWppSalvo(bloco, apto, condominio),
-        quantidade: qtd,
-        itens: [{ desc, qtd, ts: new Date() }],
-        responsavelNome, responsavelCargo, eSubstituto,
-        ts: new Date(), status: 'pendente',
-      };
+      // Salva no state
+      this.updateState({
+        encomendas,
+        historico,
+        moradores,
+      });
 
-      map.set(k, novaEnc);
-      msg = this.buildMsgChegada(novaEnc);
+      // Envia para Firebase
+      this.saveEncomendaFirebase(encomendas.get(k)!);
+
+      // Envia WhatsApp
+      const wppFinal = wpp?.trim() || this.getWppSalvo(bloco, apto, condominio);
+      if (wppFinal) {
+        this.abrirWhatsApp(wppFinal, msg);
+      }
+
+      this.toast('✅ Encomenda registrada com sucesso!');
+    } catch (error) {
+      console.error('❌ Erro ao registrar encomenda:', error);
+      this.toast('❌ Erro ao registrar');
     }
-
-    hist.unshift({ condominio, bloco, apto, wpp, msg, ts: new Date(), tipo: 'chegada' });
-
-    this._encomendas.set(map);
-    this._historico.set(hist);
-
-    // ENVIO WHATSAPP
-    if (wpp) {
-      this.abrirWhatsApp(wpp, msg);
-    }
-
-    this.toast(`Encomenda registrada com sucesso!`);
   }
 
+  /**
+   * Salva encomenda no Firebase
+   */
+  private saveEncomendaFirebase(enc: Encomenda): void {
+    try {
+      const path = this.getCondominioPath();
+      addDoc(collection(this.firestore, `${path}/encomendas`), {
+        ...enc,
+        ts: new Date().toISOString(),
+        itens: enc.itens.map(i => ({
+          ...i,
+          ts: i.ts.toISOString(),
+        })),
+      }).catch(err => console.error('❌ Erro ao salvar Firebase:', err));
+    } catch (error) {
+      console.error('❌ Erro ao preparar Firebase:', error);
+    }
+  }
+
+  /**
+   * Confirma retirada de encomenda
+   */
   confirmarRetirada(chave: string, quemRetrou: string): void {
-    const map = new Map(this._encomendas());
-    const enc = map.get(chave);
-    if (!enc) return;
+    try {
+      if (!chave?.trim() || !quemRetrou?.trim()) {
+        this.toast('❌ Dados incompletos');
+        return;
+      }
 
-    const msg  = this.buildMsgRetirada(enc, quemRetrou);
-    const hist = [...this._historico()];
+      const st = this.state();
+      const enc = st.encomendas.get(chave);
 
-    hist.unshift({ condominio: enc.condominio, bloco: enc.bloco, apto: enc.apto, wpp: enc.wpp, msg, ts: new Date(), tipo: 'retirada' });
+      if (!enc) {
+        this.toast('❌ Encomenda não encontrada');
+        return;
+      }
 
-    map.delete(chave);
+      const msg = this.buildMsgRetirada(enc, quemRetrou);
+      const historico = [...st.historico];
+      const encomendas = new Map(st.encomendas);
 
-    this._encomendas.set(map);
-    this._historico.set(hist);
+      historico.unshift({
+        condominio: enc.condominio,
+        bloco: enc.bloco,
+        apto: enc.apto,
+        wpp: enc.wpp,
+        msg,
+        ts: new Date(),
+        tipo: 'retirada',
+      });
 
-    // ENVIO WHATSAPP
-    if (enc.wpp) {
-      this.abrirWhatsApp(enc.wpp, msg);
+      encomendas.delete(chave);
+
+      this.updateState({
+        encomendas,
+        historico,
+      });
+
+      // Deleta do Firebase
+      this.deleteEncomendaFirebase(chave);
+
+      // Envia WhatsApp
+      if (enc.wpp?.trim()) {
+        this.abrirWhatsApp(enc.wpp, msg);
+      }
+
+      this.toast('✅ Retirada confirmada!');
+    } catch (error) {
+      console.error('❌ Erro ao confirmar retirada:', error);
+      this.toast('❌ Erro ao confirmar');
     }
-
-    this.toast(`✅ Retirada confirmada!`);
   }
 
+  /**
+   * Deleta encomenda do Firebase
+   */
+  private deleteEncomendaFirebase(chaveEncomenda: string): void {
+    try {
+      const path = this.getCondominioPath();
+      deleteDoc(docRef(this.firestore, `${path}/encomendas/${chaveEncomenda}`))
+        .catch(err => console.error('⚠️ Erro ao deletar Firebase:', err));
+    } catch (error) {
+      console.error('❌ Erro ao preparar exclusão:', error);
+    }
+  }
+
+  /**
+   * Lista encomendas de um bloco
+   */
   getEncomendasBloco(bloco: string): Encomenda[] {
+    if (!bloco?.trim()) return [];
+
     const condominio = this.condominioAtivo();
-    return Array.from(this._encomendas().values()).filter(e => e.bloco === bloco && e.condominio === condominio);
+    return Array.from(this.state().encomendas.values()).filter(
+      e => e.bloco === bloco && e.condominio === condominio
+    );
   }
 
+  // ── TOAST ─────────────────────────────────────────────
+
+  /**
+   * Mostra mensagem de toast
+   */
   toast(msg: string): void {
     this.toastMsg.set(msg);
     setTimeout(() => this.toastMsg.set(''), 3000);
