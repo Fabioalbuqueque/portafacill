@@ -91,7 +91,22 @@ export class PortafacilService implements OnDestroy {
   } 
      /**
    * Inicializa sincronização com Firebase
+   * 
    */
+    private condominioUnsubscribe: Unsubscribe | null = null;
+    private porteiroUnsubscribe: Unsubscribe | null = null;
+
+    private savePorteiroFirebase(nome: string, condominio: string): void {
+  const id = `${condominio.toLowerCase().replace(/\s+/g, '_')}__${nome.toLowerCase().replace(/\s+/g, '_')}`;
+  setDoc(docRef(this.firestore, `porteiros/${id}`), {
+    nome,
+    condominio,
+    updatedAt: new Date().toISOString(),
+  }).catch(err => console.error('❌ Erro ao salvar porteiro:', err));
+
+  this.savePorteiroFirebase('', ''); // Salva novamente para garantir que o listener de porteiros funcione mesmo sem cadastro inicial
+}
+
     private initializeFirebaseSync(): void {
     try {
       // Não chama listenFirebaseState aqui - será chamado pelo effect quando houver condomínio
@@ -100,9 +115,62 @@ export class PortafacilService implements OnDestroy {
       console.error('❌ Erro ao inicializar Firebase:', error);
     }
   }
+  private saveCondominioFirebase(nome: string): void {
+  const id = nome.toLowerCase().replace(/\s+/g, '_');
+  setDoc(docRef(this.firestore, `condominios/${id}`), {
+    nome,
+    updatedAt: new Date().toISOString(),
+  }).catch(err => console.error('❌ Erro ao salvar condomínio:', err));
+
+  this.saveCondominioFirebase(''); // Salva vazio para garantir que o listener de condomínios funcione mesmo sem cadastro inicial
+}
+
+  private listenPorteiros(): void {
+  this.porteiroUnsubscribe?.();
+  this.porteiroUnsubscribe = onSnapshot(
+    collection(this.firestore, 'porteiros'),
+    (snapshot) => {
+      const map: Record<string, string[]> = {};
+      snapshot.docs.forEach(doc => {
+        const data = doc.data();
+        const nome = data['nome'];
+        const condominio = data['condominio'];
+        if (typeof nome === 'string' && typeof condominio === 'string') {
+          const key = condominio.trim();
+          if (!map[key]) map[key] = [];
+          map[key].push(nome.trim());
+        }
+      });
+      this.updateState({ porteirosPorCondominio: map });
+    },
+    (error) => {
+      console.error('❌ Erro ao ouvir porteiros:', error);
+    }
+  );
+}
+
+  private listenCondominios(): void {
+  this.condominioUnsubscribe?.();
+  this.condominioUnsubscribe = onSnapshot(
+    collection(this.firestore, 'condominios'),
+    (snapshot) => {
+      const condominios = Array.from(new Set(
+        snapshot.docs
+          .map(doc => doc.data()?.['nome'])
+          .filter((nome): nome is string => typeof nome === 'string' && nome.trim().length > 0)
+      ));
+      this.updateState({ condominios });
+    },
+    (error) => {
+      console.error('❌ Erro ao ouvir condomínios:', error);
+    }
+  );
+}
 
   ngOnDestroy(): void {
-    this.firebaseUnsubscribe?.();
+     this.firebaseUnsubscribe?.();
+  this.condominioUnsubscribe?.();
+  this.porteiroUnsubscribe?.();
   }
 
  
