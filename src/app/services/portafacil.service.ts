@@ -1,5 +1,5 @@
 import { Injectable, signal, computed, effect, OnDestroy } from '@angular/core';
-import { Firestore, doc, setDoc, onSnapshot, Unsubscribe } from '@angular/fire/firestore';
+import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc } from '@angular/fire/firestore';
 import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from '@angular/fire/auth';
 import { Sessao, Encomenda, HistoricoItem, Almoco, Cargo, Turno, ItemEntrega } from '../models';
 import { collection, addDoc, deleteDoc, doc as docRef, writeBatch } from '@angular/fire/firestore';
@@ -70,6 +70,11 @@ export class PortafacilService implements OnDestroy {
     return this.state().historico.filter(h => h.condominio === condominio);
   });
 
+  cadastroInicialConcluido(): boolean {
+    const st = this.state();
+    return st.condominios.length > 0 && this.temPorteiroCadastrado();
+  }
+
   almoco = computed(() => this.state().almoco);
 
    stats = computed(() => ({
@@ -104,12 +109,14 @@ export class PortafacilService implements OnDestroy {
     updatedAt: new Date().toISOString(),
   }).catch(err => console.error('❌ Erro ao salvar porteiro:', err));
 
-  this.savePorteiroFirebase('', ''); // Salva novamente para garantir que o listener de porteiros funcione mesmo sem cadastro inicial
+   // Salva novamente para garantir que o listener de porteiros funcione mesmo sem cadastro inicial
 }
 
     private initializeFirebaseSync(): void {
     try {
       // Não chama listenFirebaseState aqui - será chamado pelo effect quando houver condomínio
+     this.listenCondominios(); // ✅ ADICIONE
+    this.listenPorteiros();   // ✅ ADICIONE
       this.firebaseReady.set(true);
     } catch (error) {
       console.error('❌ Erro ao inicializar Firebase:', error);
@@ -122,7 +129,7 @@ export class PortafacilService implements OnDestroy {
     updatedAt: new Date().toISOString(),
   }).catch(err => console.error('❌ Erro ao salvar condomínio:', err));
 
-  this.saveCondominioFirebase(''); // Salva vazio para garantir que o listener de condomínios funcione mesmo sem cadastro inicial
+   // Salva vazio para garantir que o listener de condomínios funcione mesmo sem cadastro inicial
 }
 
   private listenPorteiros(): void {
@@ -263,6 +270,7 @@ export class PortafacilService implements OnDestroy {
       this.toast('❌ Nome do porteiro é obrigatório');
       return;
     }
+    
 
     if (!this.cadastroInicialConcluido()) {
       this.toast('⚠️ Síndico precisa concluir o cadastro inicial');
@@ -281,6 +289,7 @@ export class PortafacilService implements OnDestroy {
       this.toast('❌ Porteiro não cadastrado pelo síndico');
       return;
     }
+    
 
     const predioNome = condominioNome || this.state().nomeCondominio;
     this.updateState({ nomeCondominio: predioNome });
@@ -299,55 +308,45 @@ export class PortafacilService implements OnDestroy {
    * Autentica síndico no Firebase
    */
   async logarSindico(email: string, senha: string): Promise<boolean> {
-    if (!email?.trim() || !senha?.trim()) {
-      this.toast('❌ Email e senha são obrigatórios');
+  const emailLimpo = email.trim().toLowerCase();
+
+  try {
+    // 🔐 autenticação Firebase
+    const authOk = await this.signInSindico(emailLimpo, senha);
+    if (!authOk) return false;
+
+    // 🔥 busca no Firestore
+    const sindico = await this.buscarSindicoFirestore(emailLimpo);
+
+    if (!sindico) {
+      this.toast('❌ Síndico não encontrado');
       return false;
     }
 
-    if (!this.temCadastroInicial()) {
-      this.toast('⚠️ Nenhum cadastro inicial encontrado');
-      return false;
-    }
+    this.updateState({
+      nomeSindico: sindico.nome,
+      senhaSindico: sindico.senha,
+      whatsSindico: sindico.whats,
+      nomeCondominio: sindico.condominio,
+    });
 
-    const emailLimpo = email.trim().toLowerCase();
+    this.sessao.set({
+      tipo: 'sindico',
+      nome: sindico.nome,
+      cargo: 'Síndico',
+      predioId: 'predio-1',
+      predioNome: sindico.condominio,
+    });
 
-    try {
-      const authOk = await this.signInSindico(emailLimpo, senha);
-      if (!authOk) return false;
+    this.tela.set('app');
+    return true;
 
-      const st = this.state();
-      const sindico = st.sindicos.find(
-        s => s.nome.toLowerCase() === emailLimpo && s.senha === senha
-      );
-
-      if (!sindico) {
-        console.warn('Síndico não encontrado:', emailLimpo);
-        return false;
-      }
-
-      this.updateState({
-        nomeSindico: sindico.nome,
-        senhaSindico: sindico.senha,
-        whatsSindico: sindico.whats,
-        nomeCondominio: sindico.condominio,
-      });
-
-      this.sessao.set({
-        tipo: 'sindico',
-        nome: sindico.nome,
-        cargo: 'Síndico',
-        predioId: 'predio-1',
-        predioNome: sindico.condominio,
-      });
-
-      this.tela.set('app');
-      return true;
-    } catch (error) {
-      console.error('❌ Erro ao autenticar síndico:', error);
-      this.toast('❌ Erro na autenticação');
-      return false;
-    }
+  } catch (error) {
+    console.error(error);
+    this.toast('❌ Erro no login');
+    return false;
   }
+}
 
   /**
    * Faz logout
@@ -427,12 +426,28 @@ export class PortafacilService implements OnDestroy {
 
   /**
    * Verifica se cadastro está completo (tem condominios e porteiros)
+   * 
    */
-  cadastroInicialConcluido(): boolean {
-    const st = this.state();
-    return st.condominios.length > 0 && this.temPorteiroCadastrado();
-  }
 
+private async salvarSindicoFirestore(dados: any): Promise<void> {
+  const id = dados.nome.toLowerCase().replace(/\s+/g, '_');
+
+  await setDoc(docRef(this.firestore, `sindicos/${id}`), {
+    ...dados,
+    createdAt: new Date().toISOString()
+  });
+}
+
+private async buscarSindicoFirestore(email: string): Promise<any | null> {
+  const id = email.toLowerCase().replace(/\s+/g, '_');
+
+  const ref = docRef(this.firestore, `sindicos/${id}`);
+  const snap = await getDoc(ref);
+
+  return snap.exists() ? snap.data() : null;
+}
+
+  
   /**
    * Cadastra sindico e condominio inicial
    */
