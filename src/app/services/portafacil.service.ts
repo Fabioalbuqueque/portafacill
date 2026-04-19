@@ -1,5 +1,5 @@
 import { Injectable, signal, computed, effect, OnDestroy } from '@angular/core';
-import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc } from '@angular/fire/firestore';
+import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc, getDocs } from '@angular/fire/firestore';
 import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from '@angular/fire/auth';
 import { Sessao, Encomenda, HistoricoItem, Almoco, Cargo, Turno, ItemEntrega } from '../models';
 import { collection, addDoc, deleteDoc, doc as docRef, writeBatch } from '@angular/fire/firestore';
@@ -109,6 +109,7 @@ export class PortafacilService implements OnDestroy {
    */
     private condominioUnsubscribe: Unsubscribe | null = null;
     private porteiroUnsubscribe: Unsubscribe | null = null;
+    private sindicoUnsubscribe: Unsubscribe | null = null;
 
     private savePorteiroFirebase(nome: string, condominio: string): void {
   const id = `${condominio.toLowerCase().replace(/\s+/g, '_')}__${nome.toLowerCase().replace(/\s+/g, '_')}`;
@@ -126,6 +127,7 @@ export class PortafacilService implements OnDestroy {
       // Não chama listenFirebaseState aqui - será chamado pelo effect quando houver condomínio
      this.listenCondominios(); // ✅ ADICIONE
     this.listenPorteiros();   // ✅ ADICIONE
+    this.listenSindicos();    // ✅ ADICIONE
       this.firebaseReady.set(true);
     } catch (error) {
       console.error('❌ Erro ao inicializar Firebase:', error);
@@ -183,10 +185,26 @@ export class PortafacilService implements OnDestroy {
   );
 }
 
+  private listenSindicos(): void {
+  this.sindicoUnsubscribe?.();
+  this.sindicoUnsubscribe = onSnapshot(
+    collection(this.firestore, 'sindicos'),
+    (snapshot) => {
+      const sindicos = snapshot.docs.map(doc => doc.data() as any);
+      console.log('🔥 Síndicos carregados do Firebase:', sindicos);
+      this.updateState({ sindicos });
+    },
+    (error) => {
+      console.error('❌ Erro ao ouvir síndicos:', error);
+    }
+  );
+}
+
   ngOnDestroy(): void {
      this.firebaseUnsubscribe?.();
   this.condominioUnsubscribe?.();
   this.porteiroUnsubscribe?.();
+  this.sindicoUnsubscribe?.();
   }
 
  
@@ -440,11 +458,14 @@ export class PortafacilService implements OnDestroy {
 
 private async salvarSindicoFirestore(dados: any): Promise<void> {
   const id = dados.nome.toLowerCase().replace(/\s+/g, '_');
+  console.log('💾 Salvando síndico no Firebase:', { id, dados });
 
   await setDoc(docRef(this.firestore, `sindicos/${id}`), {
     ...dados,
     createdAt: new Date().toISOString()
   });
+
+  console.log('✅ Síndico salvo com sucesso');
 }
 
 private async buscarSindicoFirestore(email: string): Promise<any | null> {
@@ -540,6 +561,7 @@ async cadastrarInicial(
     });
 
     // Salva síndico e condomínio no Firebase
+    console.log('💾 Salvando síndico:', novo);
     await this.salvarSindicoFirestore(novo);
     this.saveCondominioFirebase(nomeCondLimpo);
 
@@ -843,26 +865,79 @@ async cadastrarInicial(
   /**
    * Gera código de liberação
    */
-  codigoLiberacao(condominioNome?: string): string {
+  async codigoLiberacao(condominioNome?: string): Promise<string> {
     const condominio = (condominioNome || this.condominioAtivo()).trim();
     if (!condominio) return '';
 
     const st = this.state();
-    const sindico = st.sindicos.find(
-      s => s.condominio.toLowerCase() === condominio.toLowerCase()
+    let sindico = st.sindicos.find(
+      s => s.condominio?.toLowerCase().trim() === condominio.toLowerCase().trim()
     );
+
+    console.log('🔍 Gerando código para condomínio:', condominio);
+    console.log('📋 Síndicos disponíveis:', st.sindicos.map(s => ({ nome: s.nome, condominio: s.condominio })));
+    console.log('👤 Síndico encontrado:', sindico);
+
+    // Se não encontrou na lista local, tenta buscar todos os síndicos do Firebase
+    if (!sindico) {
+      console.log('🔄 Síndico não encontrado localmente, buscando no Firebase...');
+      try {
+        const snapshot = await getDocs(collection(this.firestore, 'sindicos'));
+        const sindicosFirebase = snapshot.docs.map(doc => doc.data() as any);
+        sindico = sindicosFirebase.find(
+          s => s.condominio?.toLowerCase().trim() === condominio.toLowerCase().trim()
+        );
+        console.log('📋 Síndicos encontrados no Firebase:', sindicosFirebase);
+        console.log('👤 Síndico encontrado no Firebase:', sindico);
+      } catch (error) {
+        console.error('❌ Erro ao buscar síndicos do Firebase:', error);
+      }
+    }
 
     const senha = sindico ? sindico.senha : st.senhaSindico.trim();
     const chave = `${condominio.toLowerCase()}:${senha}`;
-    return this.generateReleaseCode(chave);
+    const codigo = this.generateReleaseCode(chave);
+
+    console.log('🔑 Chave gerada:', chave);
+    console.log('🎫 Código gerado:', codigo);
+
+    return codigo;
   }
 
   /**
    * Verifica código de liberação
    */
-  verificarCodigoLiberacao(condominioNome: string, codigo: string): boolean {
-    const esperado = this.codigoLiberacao(condominioNome);
-    return codigo.trim() === esperado;
+  async verificarCodigoLiberacao(condominioNome: string, codigo: string): Promise<boolean> {
+    const st = this.state();
+
+    // Verifica se os síndicos foram carregados
+    if (!st.sindicos || st.sindicos.length === 0) {
+      console.log('⏳ Síndicos ainda não carregados do Firebase, tentando novamente em 2s...');
+
+      // Espera 2 segundos e tenta novamente
+      await new Promise(resolve => setTimeout(resolve, 2000));
+
+      const st2 = this.state();
+      if (!st2.sindicos || st2.sindicos.length === 0) {
+        this.toast('⏳ Carregando dados... Tente novamente em alguns segundos');
+        return false;
+      }
+    }
+
+    const esperado = await this.codigoLiberacao(condominioNome);
+    const fornecido = codigo.trim();
+
+    console.log('🔍 Verificando código:');
+    console.log('🏢 Condomínio:', condominioNome);
+    console.log('✅ Esperado:', esperado);
+    console.log('📝 Fornecido:', fornecido);
+    console.log('🎯 Match:', fornecido === esperado);
+
+    if (fornecido !== esperado) {
+      this.toast('❌ Código de liberação inválido. Verifique com o síndico.');
+    }
+
+    return fornecido === esperado;
   }
 
   // ── ALMOÇO ────────────────────────────────────────────

@@ -69,8 +69,7 @@ export class LoginComponent {
     if (this.tipo() === 'porteiro') {
       if (!this.condominioPorteiroValido()) { this.pf.toast('Selecione o condomínio.'); return; }
       if (!this.codigoLiberacaoPorteiro.trim()) { this.pf.toast('Informe o código de liberação.'); return; }
-      if (!this.pf.verificarCodigoLiberacao(this.condominioSelecionado, this.codigoLiberacaoPorteiro.trim())) {
-        this.pf.toast('Código de liberação inválido.');
+      if (!await this.pf.verificarCodigoLiberacao(this.condominioSelecionado, this.codigoLiberacaoPorteiro.trim())) {
         return;
       }
       if (!this.nome.trim()) { this.pf.toast('Selecione seu nome.'); return; }

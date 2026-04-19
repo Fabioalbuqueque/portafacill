@@ -16,12 +16,14 @@ export class PainelSindicoComponent {
   novoCondominio = '';
   condominioSelecionado = '';
   novoPorteiro = '';
+  codigoLiberacaoAtual = signal('000000');
 
   constructor(public pf: PortafacilService) {
     this.condominioSelecionado = this.pf.getNomeCondominio();
     if (!this.condominios().includes(this.condominioSelecionado)) {
       this.condominioSelecionado = this.condominios()[0] || '';
     }
+    this.carregarCodigo();
   }
 
   condominios(): string[] {
@@ -48,15 +50,17 @@ export class PainelSindicoComponent {
 
   onCondominioSelecionadoChange(): void {
     this.pf.selecionarCondominioAtivo(this.condominioSelecionado);
+    this.carregarCodigo();
   }
 
-  codigoLiberacao(): string {
-    return this.pf.codigoLiberacao(this.condominioSelecionado);
+  async carregarCodigo(): Promise<void> {
+    const codigo = await this.pf.codigoLiberacao(this.condominioSelecionado);
+    this.codigoLiberacaoAtual.set(codigo || '000000');
   }
 
-  copiarCodigo(): void {
-    const codigo = this.codigoLiberacao();
-    if (!codigo) {
+  async copiarCodigo(): Promise<void> {
+    const codigo = this.codigoLiberacaoAtual();
+    if (!codigo || codigo === '000000') {
       this.pf.toast('Código não disponível.');
       return;
     }
