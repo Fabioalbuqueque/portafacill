@@ -32,6 +32,7 @@ export class PortafacilService implements OnDestroy {
   private readonly MIN_NOME_CONDOMINIO = 3;
   private readonly MIN_WHATSAPP = 10;
   private readonly MIN_NOME_PORTEIRO = 2;
+  private readonly SESSION_STORAGE_KEY = 'portafacil_session';
 
   // ── Signals Públicos ──────────────────────────────────
   sessao = signal<Sessao | null>(null);
@@ -93,6 +94,7 @@ export class PortafacilService implements OnDestroy {
   constructor(private firestore: Firestore, private auth: Auth) {
     // Inicializa Firebase sem listener imediato
     this.initializeFirebaseSync();
+    this.restoreSessionFromStorage();
 
     // Monitora mudanças no condomínio ativo para sincronizar encomendas
     effect(() => {
@@ -121,6 +123,31 @@ export class PortafacilService implements OnDestroy {
 
    // Salva novamente para garantir que o listener de porteiros funcione mesmo sem cadastro inicial
 }
+
+  private saveSessionToStorage(): void {
+    const sessao = this.sessao();
+    if (!sessao) {
+      localStorage.removeItem(this.SESSION_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(this.SESSION_STORAGE_KEY, JSON.stringify(sessao));
+  }
+
+  private restoreSessionFromStorage(): void {
+    try {
+      const raw = localStorage.getItem(this.SESSION_STORAGE_KEY);
+      if (!raw) return;
+      const sessao = JSON.parse(raw) as Sessao;
+      if (!sessao || !sessao.tipo || !sessao.predioNome) return;
+
+      this.sessao.set(sessao);
+      this.updateState({ nomeCondominio: sessao.predioNome });
+      this.tela.set('app');
+    } catch (error) {
+      console.warn('⚠️ Não foi possível restaurar sessão:', error);
+      localStorage.removeItem(this.SESSION_STORAGE_KEY);
+    }
+  }
 
     private initializeFirebaseSync(): void {
     try {
@@ -328,6 +355,7 @@ export class PortafacilService implements OnDestroy {
       predioId: 'predio-1', 
       predioNome 
     });
+    this.saveSessionToStorage();
     this.tela.set('app');
   }
 
@@ -364,6 +392,7 @@ export class PortafacilService implements OnDestroy {
       predioId: 'predio-1',
       predioNome: sindico.condominio,
     });
+    this.saveSessionToStorage();
 
     this.tela.set('app');
     return true;
@@ -380,6 +409,7 @@ export class PortafacilService implements OnDestroy {
    */
   sair(): void {
     this.sessao.set(null);
+    this.saveSessionToStorage();
     this.tela.set('login');
     this.updateState({ almoco: null });
   }
