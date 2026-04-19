@@ -93,6 +93,15 @@ export class PortafacilService implements OnDestroy {
   constructor(private firestore: Firestore, private auth: Auth) {
     // Inicializa Firebase sem listener imediato
     this.initializeFirebaseSync();
+
+    // Monitora mudanças no condomínio ativo para sincronizar encomendas
+    effect(() => {
+      const condominio = this.condominioAtivoComputed();
+      if (condominio && condominio.trim()) {
+        console.log(`🔥 Ativando listener para condomínio: ${condominio}`);
+        this.listenFirebaseState();
+      }
+    });
   } 
      /**
    * Inicializa sincronização com Firebase
@@ -530,6 +539,10 @@ async cadastrarInicial(
       cadastroInicialFeito: true,
     });
 
+    // Salva síndico e condomínio no Firebase
+    await this.salvarSindicoFirestore(novo);
+    this.saveCondominioFirebase(nomeCondLimpo);
+
     this.toast('✅ Cadastro inicial concluído!');
     return true;
   } catch (error) {
@@ -584,6 +597,9 @@ async cadastrarInicial(
       porteirosPorCondominio,
       nomeCondominio: n,
     });
+
+    // Salva condomínio no Firebase
+    this.saveCondominioFirebase(n);
 
     this.toast(`✅ Condomínio "${n}" adicionado!`);
     return true;
@@ -742,6 +758,9 @@ async cadastrarInicial(
         porteirosPorCondominio: map,
         porteiros,
       });
+
+      // Salva porteiro no Firebase
+      this.savePorteiroFirebase(n, cond);
 
       this.toast(`✅ Porteiro "${n}" cadastrado!`);
       return true;
