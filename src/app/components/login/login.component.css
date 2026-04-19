@@ -1,1 +1,22 @@
 /* Estilos globais em src/styles.css */
+.login-logo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.login-logo-img {
+  width: 120px;
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.login-logo h1 {
+  margin: 0;
+  font-size: 2rem;
+}
+
