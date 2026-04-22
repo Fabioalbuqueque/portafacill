@@ -11,7 +11,11 @@ import { PortafacilService } from '../../services/portafacil.service';
   imports: [CommonModule, FormsModule],
 })
 export class ModalRetiradaComponent implements AfterViewInit {
-  @Input() chave = '';
+  // Tornamos a chave reativa para que os `computed` reajam quando o modal for aberto
+  private _chave = signal('');
+  @Input()
+  set chave(v: string) { this._chave.set(v || ''); }
+  get chave(): string { return this._chave(); }
   @Output() fechar    = new EventEmitter<void>();
   @Output() confirmar = new EventEmitter<{ chave: string; quemRetrou: string }>();
 

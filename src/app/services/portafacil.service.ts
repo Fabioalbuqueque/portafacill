@@ -278,7 +278,10 @@ export class PortafacilService implements OnDestroy {
               const data = doc.data();
               if (!this.isValidEncomenda(data)) return;
 
-              map.set(doc.id, {
+              // Preferir o id presente nos dados (quando salvamos usando a chave como id)
+              const key = (data as any)['id'] || doc.id;
+
+              map.set(key, {
                 ...data,
                 ts: new Date(data['ts']),
                 itens: (data['itens'] || []).map((i: any) => ({
@@ -1243,7 +1246,8 @@ async cadastrarInicial(
   private saveEncomendaFirebase(enc: Encomenda): void {
     try {
       const path = this.getCondominioPath();
-      this.ngZone.run(() => addDoc(collection(this.firestore, `${path}/encomendas`), {
+      // Salva usando a chave da encomenda como id do documento para manter consistência
+      this.ngZone.run(() => setDoc(doc(this.firestore, `${path}/encomendas/${enc.id}`), {
         ...enc,
         ts: new Date().toISOString(),
         itens: enc.itens.map(i => ({
