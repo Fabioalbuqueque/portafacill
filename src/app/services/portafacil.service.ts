@@ -1,8 +1,15 @@
-import { Injectable, signal, computed, effect, OnDestroy, NgZone } from '@angular/core';
-import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc } from '@angular/fire/firestore';
+import { Injectable, Inject, signal, computed, effect, OnDestroy, NgZone } from '@angular/core';
+import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc, getDocs, collection, addDoc, deleteDoc } from '@angular/fire/firestore';
 import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from '@angular/fire/auth';
-import { Sessao, Encomenda, HistoricoItem, Almoco, Cargo, Turno, ItemEntrega } from '../models';
-import { collection, addDoc, deleteDoc, doc as docRef, writeBatch } from '@angular/fire/firestore';
+import {
+  Encomenda,
+  HistoricoItem,
+  Almoco,
+  Sessao,
+  ItemEntrega,
+  Cargo,
+  Turno
+} from '../models';
 
 type FirebaseItemEntrega = Omit<ItemEntrega, 'ts'> & { ts: string };
 type FirebaseEncomenda = Omit<Encomenda, 'itens' | 'ts'> & { itens: FirebaseItemEntrega[]; ts: string };
@@ -32,6 +39,7 @@ export class PortafacilService implements OnDestroy {
   private readonly MIN_NOME_CONDOMINIO = 3;
   private readonly MIN_WHATSAPP = 10;
   private readonly MIN_NOME_PORTEIRO = 2;
+  private readonly SESSION_STORAGE_KEY = 'portafacil_session';
 
   // ── Signals Públicos ──────────────────────────────────
   sessao = signal<Sessao | null>(null);
@@ -90,9 +98,19 @@ export class PortafacilService implements OnDestroy {
   private firebaseUnsubscribe: Unsubscribe | null = null;
   
 
-  constructor(private firestore: Firestore, private auth: Auth, private ngZone: NgZone) {
+  constructor(private firestore: Firestore, @Inject(Auth) private auth: Auth, private ngZone: NgZone) {
     // Inicializa Firebase sem listener imediato
     this.initializeFirebaseSync();
+    this.restoreSessionFromStorage();
+
+    // Monitora mudanças no condomínio ativo para sincronizar encomendas
+    effect(() => {
+      const condominio = this.condominioAtivoComputed();
+      if (condominio && condominio.trim()) {
+        console.log(`🔥 Ativando listener para condomínio: ${condominio}`);
+        this.listenFirebaseState();
+      }
+    });
   } 
      /**
    * Inicializa sincronização com Firebase
@@ -100,10 +118,11 @@ export class PortafacilService implements OnDestroy {
    */
     private condominioUnsubscribe: Unsubscribe | null = null;
     private porteiroUnsubscribe: Unsubscribe | null = null;
+    private sindicoUnsubscribe: Unsubscribe | null = null;
 
     private savePorteiroFirebase(nome: string, condominio: string): void {
   const id = `${condominio.toLowerCase().replace(/\s+/g, '_')}__${nome.toLowerCase().replace(/\s+/g, '_')}`;
-  this.ngZone.run(() => setDoc(docRef(this.firestore, `porteiros/${id}`), {
+  this.ngZone.run(() => setDoc(doc(this.firestore, `porteiros/${id}`), {
     nome,
     condominio,
     updatedAt: new Date().toISOString(),
@@ -112,11 +131,37 @@ export class PortafacilService implements OnDestroy {
    // Salva novamente para garantir que o listener de porteiros funcione mesmo sem cadastro inicial
 }
 
+  private saveSessionToStorage(): void {
+    const sessao = this.sessao();
+    if (!sessao) {
+      localStorage.removeItem(this.SESSION_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(this.SESSION_STORAGE_KEY, JSON.stringify(sessao));
+  }
+
+  private restoreSessionFromStorage(): void {
+    try {
+      const raw = localStorage.getItem(this.SESSION_STORAGE_KEY);
+      if (!raw) return;
+      const sessao = JSON.parse(raw) as Sessao;
+      if (!sessao || !sessao.tipo || !sessao.predioNome) return;
+
+      this.sessao.set(sessao);
+      this.updateState({ nomeCondominio: sessao.predioNome });
+      this.tela.set('app');
+    } catch (error) {
+      console.warn('⚠️ Não foi possível restaurar sessão:', error);
+      localStorage.removeItem(this.SESSION_STORAGE_KEY);
+    }
+  }
+
     private initializeFirebaseSync(): void {
     try {
       // Não chama listenFirebaseState aqui - será chamado pelo effect quando houver condomínio
      this.listenCondominios(); // ✅ ADICIONE
     this.listenPorteiros();   // ✅ ADICIONE
+    this.listenSindicos();    // ✅ ADICIONE
       this.firebaseReady.set(true);
     } catch (error) {
       console.error('❌ Erro ao inicializar Firebase:', error);
@@ -124,7 +169,7 @@ export class PortafacilService implements OnDestroy {
   }
   private saveCondominioFirebase(nome: string): void {
   const id = nome.toLowerCase().replace(/\s+/g, '_');
-  this.ngZone.run(() => setDoc(docRef(this.firestore, `condominios/${id}`), {
+  this.ngZone.run(() => setDoc(doc(this.firestore, `condominios/${id}`), {
     nome,
     updatedAt: new Date().toISOString(),
   }).catch(err => console.error('❌ Erro ao salvar condomínio:', err)));
@@ -174,10 +219,26 @@ export class PortafacilService implements OnDestroy {
   ));
 }
 
+  private listenSindicos(): void {
+  this.sindicoUnsubscribe?.();
+  this.sindicoUnsubscribe = onSnapshot(
+    collection(this.firestore, 'sindicos'),
+    (snapshot) => {
+      const sindicos = snapshot.docs.map(doc => doc.data() as any);
+      console.log('🔥 Síndicos carregados do Firebase:', sindicos);
+      this.updateState({ sindicos });
+    },
+    (error) => {
+      console.error('❌ Erro ao ouvir síndicos:', error);
+    }
+  );
+}
+
   ngOnDestroy(): void {
      this.firebaseUnsubscribe?.();
   this.condominioUnsubscribe?.();
   this.porteiroUnsubscribe?.();
+  this.sindicoUnsubscribe?.();
   }
 
  
@@ -301,6 +362,7 @@ export class PortafacilService implements OnDestroy {
       predioId: 'predio-1', 
       predioNome 
     });
+    this.saveSessionToStorage();
     this.tela.set('app');
   }
 
@@ -337,6 +399,7 @@ export class PortafacilService implements OnDestroy {
       predioId: 'predio-1',
       predioNome: sindico.condominio,
     });
+    this.saveSessionToStorage();
 
     this.tela.set('app');
     return true;
@@ -353,6 +416,7 @@ export class PortafacilService implements OnDestroy {
    */
   sair(): void {
     this.sessao.set(null);
+    this.saveSessionToStorage();
     this.tela.set('login');
     this.updateState({ almoco: null });
   }
@@ -431,17 +495,20 @@ export class PortafacilService implements OnDestroy {
 
 private async salvarSindicoFirestore(dados: any): Promise<void> {
   const id = dados.nome.toLowerCase().replace(/\s+/g, '_');
+  console.log('💾 Salvando síndico no Firebase:', { id, dados });
 
-  await this.ngZone.run(() => setDoc(docRef(this.firestore, `sindicos/${id}`), {
+  await this.ngZone.run(() => setDoc(doc(this.firestore, `sindicos/${id}`), {
     ...dados,
     createdAt: new Date().toISOString()
   }));
+
+  console.log('✅ Síndico salvo com sucesso');
 }
 
 private async buscarSindicoFirestore(email: string): Promise<any | null> {
   const id = email.toLowerCase().replace(/\s+/g, '_');
 
-  const ref = docRef(this.firestore, `sindicos/${id}`);
+  const ref = doc(this.firestore, `sindicos/${id}`);
   const snap = await this.ngZone.run(async () => getDoc(ref));
 
   return snap.exists() ? snap.data() : null;
@@ -530,6 +597,11 @@ async cadastrarInicial(
       cadastroInicialFeito: true,
     });
 
+    // Salva síndico e condomínio no Firebase
+    console.log('💾 Salvando síndico:', novo);
+    await this.salvarSindicoFirestore(novo);
+    this.saveCondominioFirebase(nomeCondLimpo);
+
     this.toast('✅ Cadastro inicial concluído!');
     return true;
   } catch (error) {
@@ -584,6 +656,9 @@ async cadastrarInicial(
       porteirosPorCondominio,
       nomeCondominio: n,
     });
+
+    // Salva condomínio no Firebase
+    this.saveCondominioFirebase(n);
 
     this.toast(`✅ Condomínio "${n}" adicionado!`);
     return true;
@@ -743,6 +818,9 @@ async cadastrarInicial(
         porteiros,
       });
 
+      // Salva porteiro no Firebase
+      this.savePorteiroFirebase(n, cond);
+
       this.toast(`✅ Porteiro "${n}" cadastrado!`);
       return true;
     } catch (error) {
@@ -824,26 +902,79 @@ async cadastrarInicial(
   /**
    * Gera código de liberação
    */
-  codigoLiberacao(condominioNome?: string): string {
+  async codigoLiberacao(condominioNome?: string): Promise<string> {
     const condominio = (condominioNome || this.condominioAtivo()).trim();
     if (!condominio) return '';
 
     const st = this.state();
-    const sindico = st.sindicos.find(
-      s => s.condominio.toLowerCase() === condominio.toLowerCase()
+    let sindico = st.sindicos.find(
+      s => s.condominio?.toLowerCase().trim() === condominio.toLowerCase().trim()
     );
+
+    console.log('🔍 Gerando código para condomínio:', condominio);
+    console.log('📋 Síndicos disponíveis:', st.sindicos.map(s => ({ nome: s.nome, condominio: s.condominio })));
+    console.log('👤 Síndico encontrado:', sindico);
+
+    // Se não encontrou na lista local, tenta buscar todos os síndicos do Firebase
+    if (!sindico) {
+      console.log('🔄 Síndico não encontrado localmente, buscando no Firebase...');
+      try {
+        const snapshot = await getDocs(collection(this.firestore, 'sindicos'));
+        const sindicosFirebase = snapshot.docs.map(doc => doc.data() as any);
+        sindico = sindicosFirebase.find(
+          s => s.condominio?.toLowerCase().trim() === condominio.toLowerCase().trim()
+        );
+        console.log('📋 Síndicos encontrados no Firebase:', sindicosFirebase);
+        console.log('👤 Síndico encontrado no Firebase:', sindico);
+      } catch (error) {
+        console.error('❌ Erro ao buscar síndicos do Firebase:', error);
+      }
+    }
 
     const senha = sindico ? sindico.senha : st.senhaSindico.trim();
     const chave = `${condominio.toLowerCase()}:${senha}`;
-    return this.generateReleaseCode(chave);
+    const codigo = this.generateReleaseCode(chave);
+
+    console.log('🔑 Chave gerada:', chave);
+    console.log('🎫 Código gerado:', codigo);
+
+    return codigo;
   }
 
   /**
    * Verifica código de liberação
    */
-  verificarCodigoLiberacao(condominioNome: string, codigo: string): boolean {
-    const esperado = this.codigoLiberacao(condominioNome);
-    return codigo.trim() === esperado;
+  async verificarCodigoLiberacao(condominioNome: string, codigo: string): Promise<boolean> {
+    const st = this.state();
+
+    // Verifica se os síndicos foram carregados
+    if (!st.sindicos || st.sindicos.length === 0) {
+      console.log('⏳ Síndicos ainda não carregados do Firebase, tentando novamente em 2s...');
+
+      // Espera 2 segundos e tenta novamente
+      await new Promise(resolve => setTimeout(resolve, 2000));
+
+      const st2 = this.state();
+      if (!st2.sindicos || st2.sindicos.length === 0) {
+        this.toast('⏳ Carregando dados... Tente novamente em alguns segundos');
+        return false;
+      }
+    }
+
+    const esperado = await this.codigoLiberacao(condominioNome);
+    const fornecido = codigo.trim();
+
+    console.log('🔍 Verificando código:');
+    console.log('🏢 Condomínio:', condominioNome);
+    console.log('✅ Esperado:', esperado);
+    console.log('📝 Fornecido:', fornecido);
+    console.log('🎯 Match:', fornecido === esperado);
+
+    if (fornecido !== esperado) {
+      this.toast('❌ Código de liberação inválido. Verifique com o síndico.');
+    }
+
+    return fornecido === esperado;
   }
 
   // ── ALMOÇO ────────────────────────────────────────────
@@ -1185,7 +1316,7 @@ async cadastrarInicial(
   private deleteEncomendaFirebase(chaveEncomenda: string): void {
     try {
       const path = this.getCondominioPath();
-      this.ngZone.run(() => deleteDoc(docRef(this.firestore, `${path}/encomendas/${chaveEncomenda}`))
+      this.ngZone.run(() => deleteDoc(doc(this.firestore, `${path}/encomendas/${chaveEncomenda}`))
         .catch(err => console.error('⚠️ Erro ao deletar Firebase:', err)));
     } catch (error) {
       console.error('❌ Erro ao preparar exclusão:', error);
