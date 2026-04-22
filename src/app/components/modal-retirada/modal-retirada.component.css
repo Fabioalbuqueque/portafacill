@@ -1,1 +1,87 @@
-/* Estilos globais em src/styles.css */
+/* Ajustes responsivos para modal de retirada em mobile */
+
+@media (max-width: 480px) {
+  .modal-overlay {
+    padding: 0.5rem;
+    /* Garante que o conteúdo não fica escondido atrás do teclado */
+    max-height: 100vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .modal-box {
+    width: 100%;
+    max-width: calc(100vw - 1rem);
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 1rem;
+    border-radius: 12px;
+    /* Garante que o botão de envio fica visível */
+    scroll-behavior: smooth;
+  }
+
+  .modal-box h3 {
+    font-size: 16px;
+    margin-bottom: 8px;
+  }
+
+  .modal-box p {
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .form-group input {
+    font-size: 16px;
+    /* Evita zoom automático em iOS ao focar */
+    padding: 12px;
+  }
+
+  .wpp-bubble {
+    font-size: 11px;
+    max-height: 150px;
+    overflow-y: auto;
+  }
+
+  .modal-acoes {
+    gap: 6px;
+    margin-top: 1rem;
+    /* Aumenta espaçamento para botões serem mais acessíveis */
+  }
+
+  .modal-acoes .btn {
+    padding: 12px 16px;
+    font-size: 13px;
+    min-height: 44px;
+    /* Button size accessibility: mínimo 44x44px para mobile */
+  }
+}
+
+@media (max-width: 380px) {
+  .modal-box {
+    max-width: 100%;
+    padding: 1rem 0.75rem;
+  }
+
+  .form-group input {
+    font-size: 16px;
+    padding: 10px;
+  }
+
+  .modal-acoes .btn {
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+}
+
+/* Garantir visibilidade em qualquer tamanho */
+.modal-overlay {
+  z-index: 9999;
+  /* Aumenta z-index significativamente para garantir que fica acima de tudo */
+}
+
+.modal-box {
+  z-index: 10000;
+  /* Modal-box fica acima do overlay */
+  touch-action: manipulation;
+  /* Evita double-tap zoom em mobile */
+}

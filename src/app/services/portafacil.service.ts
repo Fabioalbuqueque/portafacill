@@ -1,4 +1,4 @@
-import { Injectable, signal, computed, effect, OnDestroy } from '@angular/core';
+import { Injectable, signal, computed, effect, OnDestroy, NgZone } from '@angular/core';
 import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc } from '@angular/fire/firestore';
 import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from '@angular/fire/auth';
 import { Sessao, Encomenda, HistoricoItem, Almoco, Cargo, Turno, ItemEntrega } from '../models';
@@ -90,7 +90,7 @@ export class PortafacilService implements OnDestroy {
   private firebaseUnsubscribe: Unsubscribe | null = null;
   
 
-  constructor(private firestore: Firestore, private auth: Auth) {
+  constructor(private firestore: Firestore, private auth: Auth, private ngZone: NgZone) {
     // Inicializa Firebase sem listener imediato
     this.initializeFirebaseSync();
   } 
@@ -103,11 +103,11 @@ export class PortafacilService implements OnDestroy {
 
     private savePorteiroFirebase(nome: string, condominio: string): void {
   const id = `${condominio.toLowerCase().replace(/\s+/g, '_')}__${nome.toLowerCase().replace(/\s+/g, '_')}`;
-  setDoc(docRef(this.firestore, `porteiros/${id}`), {
+  this.ngZone.run(() => setDoc(docRef(this.firestore, `porteiros/${id}`), {
     nome,
     condominio,
     updatedAt: new Date().toISOString(),
-  }).catch(err => console.error('❌ Erro ao salvar porteiro:', err));
+  }).catch(err => console.error('❌ Erro ao salvar porteiro:', err)));
 
    // Salva novamente para garantir que o listener de porteiros funcione mesmo sem cadastro inicial
 }
@@ -124,17 +124,17 @@ export class PortafacilService implements OnDestroy {
   }
   private saveCondominioFirebase(nome: string): void {
   const id = nome.toLowerCase().replace(/\s+/g, '_');
-  setDoc(docRef(this.firestore, `condominios/${id}`), {
+  this.ngZone.run(() => setDoc(docRef(this.firestore, `condominios/${id}`), {
     nome,
     updatedAt: new Date().toISOString(),
-  }).catch(err => console.error('❌ Erro ao salvar condomínio:', err));
+  }).catch(err => console.error('❌ Erro ao salvar condomínio:', err)));
 
    // Salva vazio para garantir que o listener de condomínios funcione mesmo sem cadastro inicial
 }
 
   private listenPorteiros(): void {
   this.porteiroUnsubscribe?.();
-  this.porteiroUnsubscribe = onSnapshot(
+  this.porteiroUnsubscribe = this.ngZone.run(() => onSnapshot(
     collection(this.firestore, 'porteiros'),
     (snapshot) => {
       const map: Record<string, string[]> = {};
@@ -153,12 +153,12 @@ export class PortafacilService implements OnDestroy {
     (error) => {
       console.error('❌ Erro ao ouvir porteiros:', error);
     }
-  );
+  ));
 }
 
   private listenCondominios(): void {
   this.condominioUnsubscribe?.();
-  this.condominioUnsubscribe = onSnapshot(
+  this.condominioUnsubscribe = this.ngZone.run(() => onSnapshot(
     collection(this.firestore, 'condominios'),
     (snapshot) => {
       const condominios = Array.from(new Set(
@@ -171,7 +171,7 @@ export class PortafacilService implements OnDestroy {
     (error) => {
       console.error('❌ Erro ao ouvir condomínios:', error);
     }
-  );
+  ));
 }
 
   ngOnDestroy(): void {
@@ -207,7 +207,7 @@ export class PortafacilService implements OnDestroy {
       this.firebaseUnsubscribe?.();
 
       // Nova inscrição
-      this.firebaseUnsubscribe = onSnapshot(
+      this.firebaseUnsubscribe = this.ngZone.run(() => onSnapshot(
         encomendasRef,
         (snapshot) => {
           try {
@@ -236,7 +236,7 @@ export class PortafacilService implements OnDestroy {
         (error) => {
           console.error('❌ Erro no listener Firebase:', error);
         }
-      );
+      ));
     } catch (error) {
       console.error('❌ Erro ao configurar listener:', error);
     }
@@ -360,7 +360,7 @@ export class PortafacilService implements OnDestroy {
   // ── VALIDAÇÕES ────────────────────────────────────────
 
   private signInSindico(email: string, senha: string): Promise<boolean> {
-    return signInWithEmailAndPassword(this.auth, email, senha)
+    return this.ngZone.run(() => signInWithEmailAndPassword(this.auth, email, senha)
       .then(() => {
         console.log('✅ Firebase Auth: login bem-sucedido');
         return true;
@@ -368,12 +368,12 @@ export class PortafacilService implements OnDestroy {
       .catch((error) => {
         console.warn('❌ Firebase Auth: falha no login', error.code);
         return false;
-      });
+      }));
   }
 
  private async criarUsuarioFirebase(email: string, senha: string): Promise<boolean> {
   try {
-    await createUserWithEmailAndPassword(this.auth, email, senha);
+    await this.ngZone.run(() => createUserWithEmailAndPassword(this.auth, email, senha));
     console.log('✅ Usuário criado');
     return true;
   } catch (error: any) {
@@ -432,17 +432,17 @@ export class PortafacilService implements OnDestroy {
 private async salvarSindicoFirestore(dados: any): Promise<void> {
   const id = dados.nome.toLowerCase().replace(/\s+/g, '_');
 
-  await setDoc(docRef(this.firestore, `sindicos/${id}`), {
+  await this.ngZone.run(() => setDoc(docRef(this.firestore, `sindicos/${id}`), {
     ...dados,
     createdAt: new Date().toISOString()
-  });
+  }));
 }
 
 private async buscarSindicoFirestore(email: string): Promise<any | null> {
   const id = email.toLowerCase().replace(/\s+/g, '_');
 
   const ref = docRef(this.firestore, `sindicos/${id}`);
-  const snap = await getDoc(ref);
+  const snap = await this.ngZone.run(async () => getDoc(ref));
 
   return snap.exists() ? snap.data() : null;
 }
@@ -1112,14 +1112,14 @@ async cadastrarInicial(
   private saveEncomendaFirebase(enc: Encomenda): void {
     try {
       const path = this.getCondominioPath();
-      addDoc(collection(this.firestore, `${path}/encomendas`), {
+      this.ngZone.run(() => addDoc(collection(this.firestore, `${path}/encomendas`), {
         ...enc,
         ts: new Date().toISOString(),
         itens: enc.itens.map(i => ({
           ...i,
           ts: i.ts.toISOString(),
         })),
-      }).catch(err => console.error('❌ Erro ao salvar Firebase:', err));
+      }).catch(err => console.error('❌ Erro ao salvar Firebase:', err)));
     } catch (error) {
       console.error('❌ Erro ao preparar Firebase:', error);
     }
@@ -1185,8 +1185,8 @@ async cadastrarInicial(
   private deleteEncomendaFirebase(chaveEncomenda: string): void {
     try {
       const path = this.getCondominioPath();
-      deleteDoc(docRef(this.firestore, `${path}/encomendas/${chaveEncomenda}`))
-        .catch(err => console.error('⚠️ Erro ao deletar Firebase:', err));
+      this.ngZone.run(() => deleteDoc(docRef(this.firestore, `${path}/encomendas/${chaveEncomenda}`))
+        .catch(err => console.error('⚠️ Erro ao deletar Firebase:', err)));
     } catch (error) {
       console.error('❌ Erro ao preparar exclusão:', error);
     }

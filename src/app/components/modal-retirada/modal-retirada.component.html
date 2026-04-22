@@ -6,9 +6,11 @@
     <div class="form-group">
       <label>Nome de quem retirou</label>
       <input
+        #inputNome
         [(ngModel)]="quemRetrou"
         (ngModelChange)="onQuemChange($event)"
         placeholder="Ex: Pedro — filho do morador"
+        autocomplete="off"
       />
     </div>
 

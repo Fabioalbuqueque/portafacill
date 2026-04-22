@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, signal, computed } from '@angular/core';
+import { Component, Input, Output, EventEmitter, signal, computed, ViewChild, ElementRef, AfterViewInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PortafacilService } from '../../services/portafacil.service';
@@ -10,15 +10,26 @@ import { PortafacilService } from '../../services/portafacil.service';
   standalone: true,
   imports: [CommonModule, FormsModule],
 })
-export class ModalRetiradaComponent {
+export class ModalRetiradaComponent implements AfterViewInit {
   @Input() chave = '';
   @Output() fechar    = new EventEmitter<void>();
   @Output() confirmar = new EventEmitter<{ chave: string; quemRetrou: string }>();
+
+  @ViewChild('inputNome') inputNome!: ElementRef;
 
   quemRetrou = '';
   private _quem = signal('');
 
   constructor(public pf: PortafacilService) {}
+
+  ngAfterViewInit(): void {
+    // Auto-focus no input em dispositivos mobile para melhor UX
+    setTimeout(() => {
+      if (this.inputNome) {
+        this.inputNome.nativeElement.focus();
+      }
+    }, 300);
+  }
 
   onQuemChange(v: string): void {
     this._quem.set(v);
