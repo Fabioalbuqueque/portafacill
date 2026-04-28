@@ -225,7 +225,7 @@ export class PortafacilService implements OnDestroy {
     collection(this.firestore, 'sindicos'),
     (snapshot) => {
       const sindicos = snapshot.docs.map(doc => doc.data() as any);
-      console.log('🔥 Síndicos carregados do Firebase:', sindicos);
+      //console.log('🔥 Síndicos carregados do Firebase:', sindicos);
       this.updateState({ sindicos });
     },
     (error) => {
@@ -914,9 +914,9 @@ async cadastrarInicial(
       s => s.condominio?.toLowerCase().trim() === condominio.toLowerCase().trim()
     );
 
-    console.log('🔍 Gerando código para condomínio:', condominio);
-    console.log('📋 Síndicos disponíveis:', st.sindicos.map(s => ({ nome: s.nome, condominio: s.condominio })));
-    console.log('👤 Síndico encontrado:', sindico);
+   // console.log('🔍 Gerando código para condomínio:', condominio);
+  //  console.log('📋 Síndicos disponíveis:', st.sindicos.map(s => ({ nome: s.nome, condominio: s.condominio })));
+  //  console.log('👤 Síndico encontrado:', sindico);
 
     // Se não encontrou na lista local, tenta buscar todos os síndicos do Firebase
     if (!sindico) {
@@ -927,8 +927,8 @@ async cadastrarInicial(
         sindico = sindicosFirebase.find(
           s => s.condominio?.toLowerCase().trim() === condominio.toLowerCase().trim()
         );
-        console.log('📋 Síndicos encontrados no Firebase:', sindicosFirebase);
-        console.log('👤 Síndico encontrado no Firebase:', sindico);
+      //  console.log('📋 Síndicos encontrados no Firebase:', sindicosFirebase);
+      //  console.log('👤 Síndico encontrado no Firebase:', sindico);
       } catch (error) {
         console.error('❌ Erro ao buscar síndicos do Firebase:', error);
       }
@@ -938,8 +938,8 @@ async cadastrarInicial(
     const chave = `${condominio.toLowerCase()}:${senha}`;
     const codigo = this.generateReleaseCode(chave);
 
-    console.log('🔑 Chave gerada:', chave);
-    console.log('🎫 Código gerado:', codigo);
+   // console.log('🔑 Chave gerada:', chave);
+  //  console.log('🎫 Código gerado:', codigo);
 
     return codigo;
   }
@@ -1053,14 +1053,14 @@ async cadastrarInicial(
     const ultimoItem = enc.itens[enc.itens.length - 1];
 
     return (
-      `📦 *${this.saudacao()}!! Nova Entrega na Portaria!*\n\n` +
+      `📦 *${this.saudacao()}!!CHEGOU ENTREGA NA PORTARIA PARA VOCÊ!*\n\n` +
       `🏠 *Condomínio:* ${predioNome}\n` +
       `📋 *Item:* ${ultimoItem?.desc || 'Sem descrição'}\n` +
       `🏢 *Bloco:* ${enc.bloco}\n` +
       `📦 *Quantidade:* ${enc.quantidade}\n` +
       `🕐 *Data/Hora:* ${new Date(enc.ts).toLocaleString('pt-BR')}\n` +
       `${this.linhaResp(enc.eSubstituto, enc.responsavelNome, enc.responsavelCargo)}\n\n` +
-      `✅ Sua entrega foi registrada com sucesso!`
+      `✅ Sua entrega foi registrada, e está disponível para retirada!`
     );
   }
 
@@ -1069,7 +1069,7 @@ async cadastrarInicial(
     const total = enc.quantidade + novaQtd;
 
     return (
-      `📦 *${this.saudacao()}!! Nova Entrega na Portaria!*\n\n` +
+      `📦 *${this.saudacao()}!!NOVA ENTREGA NA PORTARIA!*\n\n` +
       `🏠 *Condomínio:* ${predioNome}\n` +
       `📋 *Item:* ${novoDesc}\n` +
       `🏢 *Bloco:* ${enc.bloco}\n` +
@@ -1077,7 +1077,7 @@ async cadastrarInicial(
       `📦 *Total de itens aguardando:* ${total}\n` +
       `🕐 *Data/Hora:* ${new Date().toLocaleString('pt-BR')}\n` +
       `${this.linhaResp(enc.eSubstituto, enc.responsavelNome, enc.responsavelCargo)}\n\n` +
-      `✅ Sua entrega foi registrada com sucesso!`
+      `✅Sua encomenda está disponível na Portaria. Favor realizar a retirada o mais breve possível.!`
     );
   }
 
@@ -1085,13 +1085,13 @@ async cadastrarInicial(
     const predioNome = this.sessao()?.predioNome || 'Condomínio';
 
     return (
-      `✅ *${this.saudacao()}!! Entrega Retirada!*\n\n` +
+      `✅ *${this.saudacao()}!!ENTREGA CONCLUÍDA!*\n\n` +
       `🏠 *Condomínio:* ${predioNome}\n` +
       `🏢 *Bloco:* ${enc.bloco} · *Apto:* ${enc.apto}\n` +
       `📦 *Total de itens retirados:* ${enc.quantidade}\n` +
       `🕐 *Retirada em:* ${new Date().toLocaleString('pt-BR')}\n` +
       `🙋 *Retirado por:* ${quemRetrou}\n\n` +
-      `📬 Entrega concluída com sucesso!\n_Obrigado e até a próxima!_`
+      `📬 Entrega concluída com sucesso!\n_Obrigado pela sua atenção e até a próxima!_`
     );
   }
 
