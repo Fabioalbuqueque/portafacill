@@ -17,9 +17,9 @@
       </span>
       <span class="nome">{{ pf.sessao()?.nome }}</span>
       <div class="topo-acoes">
-        <button *ngIf="pf.sessao()?.turno === 'diurno'" class="btn-topo btn-topo-almoco" (click)="pf.iniciarAlmoco()">
+       <!-- <button *ngIf="pf.sessao()?.turno === 'diurno'" class="btn-topo btn-topo-almoco" (click)="pf.iniciarAlmoco()">
           Almoço
-        </button>
+        </button>-->
         <button class="btn-topo btn-topo-sair" (click)="pf.sair()">Sair</button>
       </div>
     </div>
