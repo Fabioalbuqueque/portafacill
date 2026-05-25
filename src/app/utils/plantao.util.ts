@@ -1,0 +1,72 @@
+import { HistoricoItem } from '../models';
+
+export type PlantaoTurno = 'diurno' | 'noturno';
+
+export interface ResumoPlantao {
+  turno: PlantaoTurno;
+  chegadas: number;
+  retiradas: number;
+  eventos: HistoricoItem[];
+}
+
+export interface ResumoDiaPlantoes {
+  data: Date;
+  condominio: string;
+  diurno: ResumoPlantao;
+  noturno: ResumoPlantao;
+  pendentesAptos: number;
+  pendentesItens: number;
+}
+
+function startOfDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+export function classificarPlantao(ts: Date): { turno: PlantaoTurno; dataRef: Date } {
+  const h = ts.getHours();
+  if (h >= 7 && h < 19) return { turno: 'diurno', dataRef: startOfDay(ts) };
+  if (h >= 19) return { turno: 'noturno', dataRef: startOfDay(ts) };
+  const ref = startOfDay(ts);
+  ref.setDate(ref.getDate() - 1);
+  return { turno: 'noturno', dataRef: ref };
+}
+
+export function filtrarHistoricoDoDia(historico: HistoricoItem[], condominio: string, dataRef: Date): HistoricoItem[] {
+  const dia = startOfDay(dataRef);
+  return historico
+    .filter(h => h.condominio === condominio)
+    .filter(h => isSameDay(classificarPlantao(h.ts).dataRef, dia))
+    .sort((a, b) => b.ts.getTime() - a.ts.getTime());
+}
+
+export function montarResumoDia(
+  historico: HistoricoItem[],
+  condominio: string,
+  dataRef: Date,
+  pendentesAptos: number,
+  pendentesItens: number
+): ResumoDiaPlantoes {
+  const eventos = filtrarHistoricoDoDia(historico, condominio, dataRef);
+  const mk = (turno: PlantaoTurno, ev: HistoricoItem[]): ResumoPlantao => ({
+    turno,
+    chegadas: ev.filter(e => e.tipo === 'chegada').length,
+    retiradas: ev.filter(e => e.tipo === 'retirada').length,
+    eventos: ev,
+  });
+  return {
+    data: startOfDay(dataRef),
+    condominio,
+    diurno: mk('diurno', eventos.filter(e => classificarPlantao(e.ts).turno === 'diurno')),
+    noturno: mk('noturno', eventos.filter(e => classificarPlantao(e.ts).turno === 'noturno')),
+    pendentesAptos,
+    pendentesItens,
+  };
+}
+
+export function formatarDataBr(d: Date): string {
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}

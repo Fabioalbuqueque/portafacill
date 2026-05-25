@@ -1,4 +1,37 @@
 <p class="secao-titulo">Resumo do dia</p>
+<div class="card">
+  <div class="form-group">
+    <label>Data do relatório</label>
+    <input type="date" [(ngModel)]="dataRelatorio" />
+  </div>
+  <p style="font-size:13px;color:#64748b;margin-bottom:12px">
+    Plantões: <strong>Diurno 07h–19h</strong> · <strong>Noturno 19h–07h</strong> — {{ labelDataResumo() }}
+  </p>
+  <div class="panel-grid" style="margin-bottom:12px">
+    <div class="stat-card">
+      <div class="stat-num">{{ resumoDia().diurno.chegadas }}</div>
+      <div class="stat-label">Chegadas (dia)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num sucesso">{{ resumoDia().diurno.retiradas }}</div>
+      <div class="stat-label">Retiradas (dia)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num">{{ resumoDia().noturno.chegadas }}</div>
+      <div class="stat-label">Chegadas (noite)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num sucesso">{{ resumoDia().noturno.retiradas }}</div>
+      <div class="stat-label">Retiradas (noite)</div>
+    </div>
+  </div>
+  <p style="font-size:12px;color:#64748b;margin-bottom:12px">
+    Pendentes agora: {{ resumoDia().pendentesAptos }} apto(s) · {{ resumoDia().pendentesItens }} item(ns)
+  </p>
+  <button class="btn btn-primary" (click)="baixarPdfResumo()">Baixar PDF do resumo</button>
+</div>
+
+<p class="secao-titulo">Situação atual</p>
 <div class="panel-grid">
   <div class="stat-card">
     <div class="stat-num">{{ pf.stats().totalApts }}</div>
@@ -7,14 +40,6 @@
   <div class="stat-card">
     <div class="stat-num aviso">{{ pf.stats().totalItens }}</div>
     <div class="stat-label">Itens pendentes</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-num sucesso">{{ pf.stats().retirados }}</div>
-    <div class="stat-label">Retirados hoje</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-num">{{ pf.historico().length }}</div>
-    <div class="stat-label">Mensagens enviadas</div>
   </div>
 </div>
 

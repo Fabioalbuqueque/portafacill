@@ -1,7 +1,9 @@
-import { Component, signal } from '@angular/core';
+import { Component, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PortafacilService } from '../../services/portafacil.service';
+import { RelatorioPdfService } from '../../services/relatorio-pdf.service';
+import { formatarDataBr } from '../../utils/plantao.util';
 
 @Component({
   selector: 'app-painel-sindico',
@@ -17,8 +19,16 @@ export class PainelSindicoComponent {
   condominioSelecionado = '';
   novoPorteiro = '';
   codigoLiberacaoAtual = signal('000000');
+  dataRelatorio = this.hojeInput();
 
-  constructor(public pf: PortafacilService) {
+  resumoDia = computed(() =>
+    this.pf.resumoDiaPlantoes(this.parseData(this.dataRelatorio), this.condominioSelecionado)
+  );
+
+  constructor(
+    public pf: PortafacilService,
+    private relatorioPdf: RelatorioPdfService
+  ) {
     this.condominioSelecionado = this.pf.getNomeCondominio();
     if (!this.condominios().includes(this.condominioSelecionado)) {
       this.condominioSelecionado = this.condominios()[0] || '';
@@ -85,5 +95,26 @@ export class PainelSindicoComponent {
 
   porteirosDoCondominio(): string[] {
     return this.pf.getPorteiros(this.condominioSelecionado);
+  }
+
+  private hojeInput(): string {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${m}-${day}`;
+  }
+
+  private parseData(iso: string): Date {
+    const [y, m, day] = iso.split('-').map(Number);
+    return new Date(y, m - 1, day);
+  }
+
+  labelDataResumo(): string {
+    return formatarDataBr(this.parseData(this.dataRelatorio));
+  }
+
+  baixarPdfResumo(): void {
+    this.relatorioPdf.gerarResumoPlantao(this.resumoDia());
+    this.pf.toast('PDF gerado com sucesso!');
   }
 }

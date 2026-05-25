@@ -36,6 +36,7 @@ export interface Encomenda {
 }
 
 export interface HistoricoItem {
+  id?: string;
   condominio: string;
   bloco: string;
   apto: string;

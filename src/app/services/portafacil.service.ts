@@ -1,5 +1,5 @@
 import { Injectable, Inject, signal, computed, effect, OnDestroy, NgZone } from '@angular/core';
-import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc, getDocs, collection, addDoc, deleteDoc } from '@angular/fire/firestore';
+import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc, getDocs, collection, addDoc, deleteDoc, query, orderBy, limit } from '@angular/fire/firestore';
 import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from '@angular/fire/auth';
 import {
   Encomenda,
@@ -10,6 +10,7 @@ import {
   Cargo,
   Turno
 } from '../models';
+import { montarResumoDia, ResumoDiaPlantoes } from '../utils/plantao.util';
 
 type FirebaseItemEntrega = Omit<ItemEntrega, 'ts'> & { ts: string };
 type FirebaseEncomenda = Omit<Encomenda, 'itens' | 'ts'> & { itens: FirebaseItemEntrega[]; ts: string };
@@ -91,11 +92,26 @@ export class PortafacilService implements OnDestroy {
     retirados: this.historico().filter(h => h.tipo === 'retirada').length,
   }));
 
+  /** Resumo do dia separado por plantão diurno (07h–19h) e noturno (19h–07h). */
+  resumoDiaPlantoes(dataRef: Date, condominio?: string): ResumoDiaPlantoes {
+    const cond = condominio || this.condominioAtivo();
+    const enc = Array.from(this.state().encomendas.values()).filter(e => e.condominio === cond);
+    return montarResumoDia(
+      this.state().historico,
+      cond,
+      dataRef,
+      enc.length,
+      enc.reduce((s, e) => s + e.quantidade, 0)
+    );
+  }
+
   // Computed para condomínio ativo (para efeitos reativos)
   private condominioAtivoComputed = computed(() => this.condominioAtivo());
 
   // ── Firebase Listener ─────────────────────────────────
   private firebaseUnsubscribe: Unsubscribe | null = null;
+  private historicoUnsubscribe: Unsubscribe | null = null;
+  private readonly HISTORICO_FIREBASE_LIMIT = 500;
   
 
   constructor(private firestore: Firestore, @Inject(Auth) private auth: Auth, private ngZone: NgZone) {
@@ -109,6 +125,7 @@ export class PortafacilService implements OnDestroy {
       if (condominio && condominio.trim()) {
         console.log(`🔥 Ativando listener para condomínio: ${condominio}`);
         this.listenFirebaseState();
+        this.listenHistoricoFirebase();
       }
     });
   } 
@@ -236,6 +253,7 @@ export class PortafacilService implements OnDestroy {
 
   ngOnDestroy(): void {
      this.firebaseUnsubscribe?.();
+  this.historicoUnsubscribe?.();
   this.condominioUnsubscribe?.();
   this.porteiroUnsubscribe?.();
   this.sindicoUnsubscribe?.();
@@ -303,6 +321,97 @@ export class PortafacilService implements OnDestroy {
       ));
     } catch (error) {
       console.error('❌ Erro ao configurar listener:', error);
+    }
+  }
+
+  /** Escuta histórico de mensagens do condomínio ativo no Firestore. */
+  private listenHistoricoFirebase(): void {
+    const condominio = this.condominioAtivo();
+    if (!condominio.trim()) return;
+
+    try {
+      const path = this.getCondominioPath();
+      const historicoRef = collection(this.firestore, `${path}/historico`);
+      const q = query(historicoRef, orderBy('ts', 'desc'), limit(this.HISTORICO_FIREBASE_LIMIT));
+
+      this.historicoUnsubscribe?.();
+
+      this.historicoUnsubscribe = this.ngZone.run(() => onSnapshot(
+        q,
+        (snapshot) => {
+          try {
+            const doCondominio = snapshot.docs
+              .map(d => this.parseHistoricoFirebase(d.id, d.data()))
+              .filter((h): h is HistoricoItem => !!h);
+
+            const st = this.state();
+            const outros = st.historico.filter(h => h.condominio !== condominio);
+            const merged = [...outros, ...doCondominio].sort(
+              (a, b) => b.ts.getTime() - a.ts.getTime()
+            );
+
+            this.updateState({ historico: merged });
+            console.log('🔥 Tempo real ATIVO (histórico)', doCondominio.length, 'itens');
+          } catch (error) {
+            console.error('❌ Erro ao processar histórico:', error);
+          }
+        },
+        (error) => {
+          console.error('❌ Erro no listener de histórico:', error);
+        }
+      ));
+    } catch (error) {
+      console.error('❌ Erro ao configurar listener de histórico:', error);
+    }
+  }
+
+  private parseHistoricoFirebase(id: string, data: Record<string, unknown>): HistoricoItem | null {
+    if (
+      typeof data['condominio'] !== 'string' ||
+      typeof data['bloco'] !== 'string' ||
+      typeof data['apto'] !== 'string' ||
+      typeof data['msg'] !== 'string' ||
+      typeof data['tipo'] !== 'string' ||
+      !data['ts']
+    ) {
+      return null;
+    }
+
+    return {
+      id,
+      condominio: data['condominio'],
+      bloco: data['bloco'],
+      apto: data['apto'],
+      wpp: typeof data['wpp'] === 'string' ? data['wpp'] : '',
+      msg: data['msg'],
+      ts: new Date(data['ts'] as string),
+      tipo: data['tipo'] as HistoricoItem['tipo'],
+    };
+  }
+
+  private novoHistoricoId(): string {
+    return `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  }
+
+  private saveHistoricoFirebase(item: HistoricoItem): void {
+    if (!item.id) return;
+
+    try {
+      const path = this.getCondominioPath();
+      const payload: FirebaseHistoricoItem = {
+        condominio: item.condominio,
+        bloco: item.bloco,
+        apto: item.apto,
+        wpp: item.wpp,
+        msg: item.msg,
+        ts: item.ts.toISOString(),
+        tipo: item.tipo,
+      };
+
+      this.ngZone.run(() => setDoc(doc(this.firestore, `${path}/historico/${item.id}`), payload)
+        .catch(err => console.error('❌ Erro ao salvar histórico:', err)));
+    } catch (error) {
+      console.error('❌ Erro ao preparar histórico:', error);
     }
   }
 
@@ -1207,7 +1316,8 @@ async cadastrarInicial(
         msg = this.buildMsgChegada(novaEnc);
       }
 
-      historico.unshift({
+      const itemHistorico: HistoricoItem = {
+        id: this.novoHistoricoId(),
         condominio,
         bloco,
         apto,
@@ -1215,7 +1325,8 @@ async cadastrarInicial(
         msg,
         ts: new Date(),
         tipo: 'chegada',
-      });
+      };
+      historico.unshift(itemHistorico);
 
       // Salva no state
       this.updateState({
@@ -1226,6 +1337,7 @@ async cadastrarInicial(
 
       // Envia para Firebase
       this.saveEncomendaFirebase(encomendas.get(k)!);
+      this.saveHistoricoFirebase(itemHistorico);
 
       // Envia WhatsApp
       const wppFinal = wpp?.trim() || this.getWppSalvo(bloco, apto, condominio);
@@ -1287,7 +1399,8 @@ async cadastrarInicial(
       const historico = [...st.historico];
       const encomendas = new Map(st.encomendas);
 
-      historico.unshift({
+      const itemHistorico: HistoricoItem = {
+        id: this.novoHistoricoId(),
         condominio: enc.condominio,
         bloco: enc.bloco,
         apto: enc.apto,
@@ -1295,7 +1408,8 @@ async cadastrarInicial(
         msg,
         ts: new Date(),
         tipo: 'retirada',
-      });
+      };
+      historico.unshift(itemHistorico);
 
       encomendas.delete(chave);
 
@@ -1306,6 +1420,7 @@ async cadastrarInicial(
 
       // Deleta do Firebase
       this.deleteEncomendaFirebase(chave);
+      this.saveHistoricoFirebase(itemHistorico);
 
       // Envia WhatsApp
       if (enc.wpp?.trim()) {
