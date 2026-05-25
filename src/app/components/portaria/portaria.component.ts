@@ -79,9 +79,16 @@ export class PortariaComponent {
     this.previewMsg.set(''); this.wppSalvoHint.set(false);
   }
 
-  abrirModal(chave: string): void { this.modalChave.set(chave); }
+  abrirModal(chave: string): void {
+    if (this.isSindico()) {
+      this.pf.toast('Apenas o porteiro pode confirmar retirada.');
+      return;
+    }
+    this.modalChave.set(chave);
+  }
 
   onConfirmarRetirada(e: { chave: string; quemRetrou: string }): void {
+    if (this.isSindico()) return;
     this.pf.confirmarRetirada(e.chave, e.quemRetrou);
     this.modalChave.set(null);
   }

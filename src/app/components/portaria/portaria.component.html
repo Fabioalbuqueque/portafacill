@@ -126,7 +126,7 @@
           <span class="badge badge-qtd">{{ enc.quantidade }} item{{ enc.quantidade > 1 ? 's' : '' }}</span>
           <span class="badge badge-pendente">Pendente</span>
         </div>
-        <div class="item-acoes">
+        <div class="item-acoes" *ngIf="!isSindico()">
           <button class="btn btn-primary" (click)="abrirModal(enc.id)">Confirmar retirada</button>
         </div>
       </div>
@@ -149,7 +149,7 @@
           <span class="badge badge-qtd">{{ enc.quantidade }} item{{ enc.quantidade > 1 ? 's' : '' }}</span>
           <span class="badge badge-pendente">Pendente</span>
         </div>
-        <div class="item-acoes">
+        <div class="item-acoes" *ngIf="!isSindico()">
           <button class="btn btn-primary" (click)="abrirModal(enc.id)">Confirmar retirada</button>
         </div>
       </div>
@@ -185,7 +185,7 @@
 
 <!-- MODAL RETIRADA -->
 <app-modal-retirada
-  *ngIf="modalChave()"
+  *ngIf="modalChave() && !isSindico()"
   [chave]="modalChave()!"
   (fechar)="modalChave.set(null)"
   (confirmar)="onConfirmarRetirada($event)">

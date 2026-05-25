@@ -1265,6 +1265,11 @@ async cadastrarInicial(
    */
   confirmarRetirada(chave: string, quemRetrou: string): void {
     try {
+      if (this.sessao()?.tipo === 'sindico') {
+        this.toast('Apenas o porteiro pode confirmar retirada.');
+        return;
+      }
+
       if (!chave?.trim() || !quemRetrou?.trim()) {
         this.toast('❌ Dados incompletos');
         return;
