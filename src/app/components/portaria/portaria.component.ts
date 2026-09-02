@@ -29,7 +29,7 @@ export class PortariaComponent {
 
   encA = computed(() => this.pf.getEncomendasBloco('A'));
   encB = computed(() => this.pf.getEncomendasBloco('B'));
-  relatorios = computed(() => this.pf.relatorios);
+  relatorios = computed(() => this.pf.relatorios());
 
   constructor(public pf: PortafacilService) {
     if (this.isSindico()) {

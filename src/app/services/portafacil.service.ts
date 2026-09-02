@@ -86,6 +86,15 @@ export class PortafacilService implements OnDestroy {
     return this.state().historico.filter(h => h.condominio === condominio);
   });
 
+  historicoUltimasDias = computed(() => {
+    const condominio = this.condominioAtivo();
+    const agora = new Date();
+    const umDiaAtras = new Date(agora.getTime() - 24 * 60 * 60 * 1000);
+    return this.state().historico.filter(
+      h => h.condominio === condominio && h.ts >= umDiaAtras
+    );
+  });
+
   cadastroInicialConcluido(): boolean {
     const st = this.state();
     return st.condominios.length > 0 && this.temPorteiroCadastrado();
