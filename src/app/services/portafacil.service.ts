@@ -99,6 +99,14 @@ export class PortafacilService implements OnDestroy {
     retirados: this.historico().filter(h => h.tipo === 'retirada').length,
   }));
 
+  relatorios = computed(() => {
+    const condominio = this.condominioAtivo();
+    const st = this.state();
+    return st.relatorios
+      .filter(r => r.condominio === condominio)
+      .sort((a, b) => b.tsSaida.getTime() - a.tsSaida.getTime());
+  });
+
   /** Resumo do dia separado por plantão diurno (07h–19h) e noturno (19h–07h). */
   resumoDiaPlantoes(dataRef: Date, condominio?: string): ResumoDiaPlantoes {
     const cond = condominio || this.condominioAtivo();
@@ -1608,6 +1616,36 @@ async cadastrarInicial(
     return Array.from(this.state().encomendas.values()).filter(
       e => e.bloco === bloco && e.condominio === condominio
     );
+  }
+
+  /**
+   * Lista relatórios de turnos do condomínio ativo
+   */
+  getRelatorios(condominioNome?: string): ShiftReport[] {
+    const condominio = (condominioNome || this.condominioAtivo()).trim();
+    if (!condominio) return [];
+    
+    const st = this.state();
+    return st.relatorios
+      .filter(r => r.condominio === condominio)
+      .sort((a, b) => b.tsSaida.getTime() - a.tsSaida.getTime());
+  }
+
+  /**
+   * Baixa relatório PDF abrindo em nova aba
+   */
+  baixarPdfRelatorio(pdfUrl: string, nomeArquivo?: string): void {
+    try {
+      if (!pdfUrl?.trim()) {
+        this.toast('❌ URL do PDF não disponível');
+        return;
+      }
+      window.open(pdfUrl, '_blank');
+      this.toast('✅ PDF aberto em nova aba');
+    } catch (error) {
+      console.error('❌ Erro ao abrir PDF:', error);
+      this.toast('❌ Erro ao abrir PDF');
+    }
   }
 
   // ── TOAST ─────────────────────────────────────────────
