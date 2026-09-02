@@ -90,9 +90,9 @@
   </ng-container>
 </div>
 
-<p class="secao-titulo">Histórico de mensagens</p>
-<ng-container *ngIf="pf.historico().length; else vazio">
-  <div class="hist-item" *ngFor="let h of pf.historico()">
+<p class="secao-titulo">Histórico de mensagens (últimas 24h)</p>
+<ng-container *ngIf="pf.historicoUltimasDias().length; else vazio">
+  <div class="hist-item" *ngFor="let h of pf.historicoUltimasDias()">
     <div class="hist-header">
       <div class="hist-apto">Bloco {{ h.bloco }} · Apto {{ h.apto }}</div>
       <span class="badge" [ngClass]="h.tipo === 'retirada' ? 'badge-retirado' : 'badge-chegada'">

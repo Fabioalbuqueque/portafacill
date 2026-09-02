@@ -14,7 +14,7 @@ import { Encomenda } from '../../models';
   imports: [CommonModule, FormsModule, ModalRetiradaComponent, PainelSindicoComponent],
 })
 export class PortariaComponent {
-  aba          = signal<'entregas' | 'historico' | 'sindico'>('entregas');
+  aba          = signal<'entregas' | 'historico' | 'sindico' | 'relatorios'>('entregas');
   modalChave   = signal<string | null>(null);
   editandoNome = signal(false);
   wppSalvoHint = signal(false);
@@ -29,6 +29,7 @@ export class PortariaComponent {
 
   encA = computed(() => this.pf.getEncomendasBloco('A'));
   encB = computed(() => this.pf.getEncomendasBloco('B'));
+  relatorios = computed(() => this.pf.relatorios());
 
   constructor(public pf: PortafacilService) {
     if (this.isSindico()) {
@@ -106,5 +107,13 @@ export class PortariaComponent {
 
   irParaAbaSindico(): void {
     this.aba.set('sindico');
+  }
+
+  baixarRelatorio(pdfUrl: string): void {
+    this.pf.baixarPdfRelatorio(pdfUrl);
+  }
+
+  formatarData(data: Date): string {
+    return new Date(data).toLocaleString('pt-BR');
   }
 }
