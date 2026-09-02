@@ -10,6 +10,7 @@ export interface Sessao {
   cargo: Cargo | 'Síndico';
   turno?: Turno;
   substituto?: string;
+  tsEntrada: Date;
   predioId: string;
   predioNome: string;
 }
@@ -52,4 +53,22 @@ export interface Almoco {
   substituto: string;
   tsSaida: Date;
   tsRetorno?: Date;
+}
+
+export interface HistoricoArquivado extends HistoricoItem {
+  shiftReportId: string;
+}
+
+export interface ShiftReport {
+  id: string;
+  condominio: string;
+  porteirNome: string;
+  cargoPorteiro: Cargo;
+  turnoPorteiro: Turno;
+  tsEntrada: Date;
+  tsSaida: Date;
+  pdfUrl: string;
+  totalChegadas: number;
+  totalRetiradas: number;
+  criadoEm: Date;
 }

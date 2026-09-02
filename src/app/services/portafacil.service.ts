@@ -1,6 +1,7 @@
 import { Injectable, Inject, signal, computed, effect, OnDestroy, NgZone } from '@angular/core';
 import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc, getDocs, collection, addDoc, deleteDoc, query, orderBy, limit } from '@angular/fire/firestore';
 import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from '@angular/fire/auth';
+import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
 import {
   Encomenda,
   HistoricoItem,
@@ -8,14 +9,18 @@ import {
   Sessao,
   ItemEntrega,
   Cargo,
-  Turno
+  Turno,
+  ShiftReport,
+  HistoricoArquivado
 } from '../models';
-import { montarResumoDia, ResumoDiaPlantoes } from '../utils/plantao.util';
+import { montarResumoDia, ResumoDiaPlantoes, classificarPlantao } from '../utils/plantao.util';
+import { RelatorioPdfService } from './relatorio-pdf.service';
 
 type FirebaseItemEntrega = Omit<ItemEntrega, 'ts'> & { ts: string };
 type FirebaseEncomenda = Omit<Encomenda, 'itens' | 'ts'> & { itens: FirebaseItemEntrega[]; ts: string };
 type FirebaseHistoricoItem = Omit<HistoricoItem, 'ts'> & { ts: string };
 type FirebaseAlmoco = Omit<Almoco, 'tsSaida' | 'tsRetorno'> & { tsSaida: string; tsRetorno?: string };
+type FirebaseShiftReport = Omit<ShiftReport, 'tsEntrada' | 'tsSaida' | 'criadoEm'> & { tsEntrada: string; tsSaida: string; criadoEm: string };
 
 type AppState = {
   encomendas: Map<string, Encomenda>;
@@ -31,6 +36,7 @@ type AppState = {
   whatsSindico: string;
   cadastroInicialFeito: boolean;
   almoco: Almoco | null;
+  relatorios: ShiftReport[];
 };
 
 @Injectable({ providedIn: 'root' })
@@ -63,6 +69,7 @@ export class PortafacilService implements OnDestroy {
     whatsSindico: '',
     cadastroInicialFeito: false,
     almoco: null,
+    relatorios: [],
   });
 
   // ── Computed Signals (filtrados por condomínio ativo) ──
@@ -114,7 +121,12 @@ export class PortafacilService implements OnDestroy {
   private readonly HISTORICO_FIREBASE_LIMIT = 500;
   
 
-  constructor(private firestore: Firestore, @Inject(Auth) private auth: Auth, private ngZone: NgZone) {
+  constructor(
+    private firestore: Firestore, 
+    @Inject(Auth) private auth: Auth, 
+    private ngZone: NgZone,
+    private relatorioPdf: RelatorioPdfService
+  ) {
     // Inicializa Firebase sem listener imediato
     this.initializeFirebaseSync();
     this.restoreSessionFromStorage();
@@ -471,6 +483,7 @@ export class PortafacilService implements OnDestroy {
       nome, 
       cargo, 
       turno, 
+      tsEntrada: new Date(),
       predioId: 'predio-1', 
       predioNome 
     });
@@ -508,6 +521,7 @@ export class PortafacilService implements OnDestroy {
       tipo: 'sindico',
       nome: sindico.nome,
       cargo: 'Síndico',
+      tsEntrada: new Date(),
       predioId: 'predio-1',
       predioNome: sindico.condominio,
     });
@@ -1114,9 +1128,134 @@ async cadastrarInicial(
   }
 
   /**
+   * Finaliza turno do porteiro atual e gera PDF do relatório
+   */
+  private async finalizarTurno(): Promise<void> {
+    const s = this.sessao();
+    if (!s || s.tipo !== 'porteiro') return;
+
+    try {
+      const st = this.state();
+      const condominio = s.predioNome;
+      const turnoAtual = s.turno || 'diurno';
+      
+      // Determina dataRef baseado no tsEntrada usando a mesma lógica de classificarPlantao
+      const { dataRef } = classificarPlantao(s.tsEntrada);
+      
+      // Filtra histórico do turno específico
+      const todoHistorico = st.historico.filter(h => h.condominio === condominio);
+      const historicoTurno = todoHistorico.filter(h => {
+        const { turno: turnoEvento, dataRef: dataRefEvento } = classificarPlantao(h.ts);
+        return turnoEvento === turnoAtual && 
+               dataRefEvento.getTime() === dataRef.getTime();
+      });
+
+      // Cria o ShiftReport
+      const shiftReport: ShiftReport = {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+        condominio,
+        porteirNome: s.nome,
+        cargoPorteiro: s.cargo as Cargo,
+        turnoPorteiro: turnoAtual,
+        tsEntrada: s.tsEntrada,
+        tsSaida: new Date(),
+        pdfUrl: '',
+        totalChegadas: historicoTurno.filter(h => h.tipo === 'chegada').length,
+        totalRetiradas: historicoTurno.filter(h => h.tipo === 'retirada').length,
+        criadoEm: new Date(),
+      };
+
+      // Gera o PDF
+      console.log('📄 Gerando PDF do turno para:', s.nome);
+      const pdfBlob = await this.relatorioPdf.gerarRelatorioPdfTurno(
+        shiftReport,
+        historicoTurno
+      );
+
+      // Salva PDF em Firebase Storage e atualiza URL
+      const pdfUrl = await this.uploadPdfShiftReport(shiftReport.id, pdfBlob, condominio);
+      shiftReport.pdfUrl = pdfUrl;
+
+      // Salva ShiftReport no Firestore
+      await this.salvarShiftReportFirebase(shiftReport);
+
+      // Atualiza estado
+      const relatorios = [...st.relatorios, shiftReport];
+      this.updateState({ relatorios });
+
+      console.log('✅ Turno finalizado e PDF gerado:', shiftReport.id);
+      this.toast('✅ Relatório de turno gerado com sucesso!');
+    } catch (error) {
+      console.error('❌ Erro ao finalizar turno:', error);
+      this.toast('⚠️ Erro ao gerar relatório do turno');
+    }
+  }
+
+  /**
+   * Faz upload do PDF do ShiftReport para Firebase Storage
+   */
+  private uploadPdfShiftReport(
+    reportId: string,
+    pdfBlob: Blob,
+    condominio: string
+  ): Promise<string> {
+    return new Promise((resolve, reject) => {
+      try {
+        const storagePath = `relatorios/${condominio.toLowerCase().replace(/\s+/g, '_')}/${reportId}.pdf`;
+        const storageRef = ref(this.firestore as any, storagePath);
+
+        this.ngZone.run(() => {
+          uploadBytes(storageRef, pdfBlob)
+            .then(() => getDownloadURL(storageRef))
+            .then(url => {
+              console.log('✅ PDF uploaded:', url);
+              resolve(url);
+            })
+            .catch(err => {
+              console.error('❌ Erro ao upload PDF:', err);
+              reject(err);
+            });
+        });
+      } catch (error) {
+        reject(error);
+      }
+    });
+  }
+
+  /**
+   * Salva ShiftReport no Firestore
+   */
+  private async salvarShiftReportFirebase(report: ShiftReport): Promise<void> {
+    try {
+      const path = this.getCondominioPath();
+      const payload: FirebaseShiftReport = {
+        id: report.id,
+        condominio: report.condominio,
+        porteirNome: report.porteirNome,
+        cargoPorteiro: report.cargoPorteiro,
+        turnoPorteiro: report.turnoPorteiro,
+        tsEntrada: report.tsEntrada.toISOString(),
+        tsSaida: report.tsSaida.toISOString(),
+        pdfUrl: report.pdfUrl,
+        totalChegadas: report.totalChegadas,
+        totalRetiradas: report.totalRetiradas,
+        criadoEm: report.criadoEm.toISOString(),
+      };
+
+      await this.ngZone.run(() => 
+        setDoc(doc(this.firestore, `${path}/relatorios/${report.id}`), payload)
+      );
+      console.log('✅ ShiftReport salvo no Firebase');
+    } catch (error) {
+      console.error('❌ Erro ao salvar ShiftReport:', error);
+      throw error;
+    }
+  }
+
+  /**
    * Assume portaria durante almoço
    */
-  assumirPortaria(nomeSubstituto: string): void {
+  async assumirPortaria(nomeSubstituto: string): Promise<void> {
     const nomeSubstituido = nomeSubstituto?.trim();
     if (!nomeSubstituido) {
       this.toast('❌ Nome do substituto é obrigatório');
@@ -1129,17 +1268,29 @@ async cadastrarInicial(
       return;
     }
 
-    this.updateState({
-      almoco: { ...alm, substituto: nomeSubstituido },
-    });
+    try {
+      // ✅ FINALIZA TURNO E GERA PDF
+      await this.finalizarTurno();
 
-    const s = this.sessao();
-    if (s) {
-      this.sessao.set({ ...s, substituto: nomeSubstituido });
+      this.updateState({
+        almoco: { ...alm, substituto: nomeSubstituido },
+      });
+
+      const s = this.sessao();
+      if (s) {
+        this.sessao.set({ 
+          ...s, 
+          substituto: nomeSubstituido,
+          tsEntrada: new Date()
+        });
+      }
+
+      this.tela.set('app');
+      this.toast(`✅ ${nomeSubstituido} assumiu a portaria!`);
+    } catch (error) {
+      console.error('❌ Erro ao assumir portaria:', error);
+      this.toast('❌ Erro ao processar troca de plantão');
     }
-
-    this.tela.set('app');
-    this.toast(`✅ ${nomeSubstituido} assumiu a portaria!`);
   }
 
   // ── MENSAGENS ─────────────────────────────────────────
