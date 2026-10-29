@@ -18,6 +18,7 @@
     "@angular/platform-browser-dynamic": "20.3.19",
     "@angular/router": "20.3.19",
     "@angular/service-worker": "20.3.19",
+    "@anthropic-ai/claude-code": "^2.1.312",
     "@capacitor/assets": "^3.0.5",
     "jspdf": "^4.2.1",
     "rxjs": "^7.8.0",
