@@ -73,7 +73,12 @@ export class LoginComponent {
         return;
       }
       if (!this.nome.trim()) { this.pf.toast('Selecione seu nome.'); return; }
-      this.pf.logarPorteiro(this.nome.trim(), this.cargo as any, this.turno as any, this.condominioSelecionado);
+      this.pf.logarPorteiro(
+        this.nome.trim(),
+        this.cargo as 'Porteiro' | 'Gerente' | 'Zelador',
+        this.turno as 'diurno' | 'noturno',
+        this.condominioSelecionado
+      );
     } else {
       if (!this.emailValido(this.loginNomeSindico)) {
         this.pf.toast('Informe um email válido para o síndico.');
@@ -85,7 +90,7 @@ export class LoginComponent {
     }
   }
 
-  concluirCadastroInicial(): void {
+  async concluirCadastroInicial(): Promise<void> {
     if (!this.emailValido(this.nomeSindico)) {
       this.pf.toast('Informe um email válido do síndico.');
       return;
@@ -103,7 +108,7 @@ export class LoginComponent {
       return;
     }
 
-    const ok = this.pf.cadastrarInicial(
+    const ok = await this.pf.cadastrarInicial(
       this.nomeSindico.trim(),
       this.senhaCadastro.trim(),
       this.nomeCondominio.trim(),

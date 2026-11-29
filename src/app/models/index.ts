@@ -1,8 +1,19 @@
 export type TipoUsuario = 'porteiro' | 'sindico';
 export type Cargo = 'Porteiro' | 'Gerente' | 'Zelador';
-export type Turno = 'diurno' | 'noite';
+/** Turno unificado com plantao.util (`noturno`). Aceitar `'noite'` só em migração legada. */
+export type Turno = 'diurno' | 'noturno';
 export type StatusEncomenda = 'pendente' | 'retirado';
 export type TipoHistorico = 'chegada' | 'retirada';
+
+/** Perfil público do síndico no Firestore — nunca incluir senha. */
+export interface SindicoPerfil {
+  nome: string;
+  whats: string;
+  condominio: string;
+  codigoLiberacao: string;
+  uid?: string;
+  createdAt?: string;
+}
 
 export interface Sessao {
   tipo: TipoUsuario;

@@ -49,13 +49,10 @@ export class PainelSindicoComponent {
 
   adicionarCondominio(): void {
     const ok = this.pf.adicionarCondominio(this.novoCondominio);
-    if (!ok) {
-      this.pf.toast('Condomínio inválido ou já cadastrado.');
-      return;
-    }
+    if (!ok) return;
     this.condominioSelecionado = this.novoCondominio.trim();
     this.novoCondominio = '';
-    this.pf.toast('Condomínio cadastrado com sucesso!');
+    this.carregarCodigo();
   }
 
   onCondominioSelecionadoChange(): void {
@@ -80,17 +77,12 @@ export class PainelSindicoComponent {
 
   adicionarPorteiro(): void {
     const ok = this.pf.cadastrarPorteiro(this.novoPorteiro, this.condominioSelecionado);
-    if (!ok) {
-      this.pf.toast('Nome inválido ou já cadastrado.');
-      return;
-    }
+    if (!ok) return;
     this.novoPorteiro = '';
-    this.pf.toast('Porteiro cadastrado com sucesso!');
   }
 
   removerPorteiro(nome: string): void {
     this.pf.removerPorteiro(nome, this.condominioSelecionado);
-    this.pf.toast('Porteiro removido.');
   }
 
   porteirosDoCondominio(): string[] {

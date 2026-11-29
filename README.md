@@ -59,9 +59,16 @@ npm run build:prod
 # saída em: dist/portafacil/browser
 ```
 
-## Login de demonstração
+## Login
 
-| Usuário  | Como entrar                        |
-|----------|------------------------------------|
-| Porteiro | Nome + Cargo + Turno               |
-| Síndico  | Senha: `1234`                      |
+| Usuário  | Como entrar |
+|----------|-------------|
+| Síndico  | E-mail + senha (Firebase Auth). Cadastro inicial cria a conta. |
+| Porteiro | Condomínio + **código de liberação** (painel do síndico) + nome cadastrado + cargo + turno |
+
+> A senha do síndico **não** é mais gravada no Firestore. O código de liberação é aleatório e fica em `condominios/{id}`.
+
+### Regras Firebase
+
+Arquivos versionados: `firestore.rules`, `storage.rules`, `firebase.json`.  
+Deploy (quando autorizado): `firebase deploy --only firestore:rules,storage`.

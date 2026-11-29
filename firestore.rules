@@ -1,0 +1,64 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmail(email) {
+      return isSignedIn()
+        && email is string
+        && request.auth.token.email.lower() == email.lower();
+    }
+
+    function hasNoPasswordField() {
+      return !('senha' in request.resource.data);
+    }
+
+    // Perfis de síndico — sem senha; leitura/escrita só do próprio e-mail
+    match /sindicos/{sindicoId} {
+      allow read: if isSignedIn()
+        && resource.data.nome is string
+        && isEmail(resource.data.nome);
+
+      allow create: if isSignedIn()
+        && hasNoPasswordField()
+        && request.resource.data.nome is string
+        && isEmail(request.resource.data.nome)
+        && request.resource.data.codigoLiberacao is string;
+
+      allow update: if isSignedIn()
+        && hasNoPasswordField()
+        && resource.data.nome is string
+        && isEmail(resource.data.nome)
+        && request.resource.data.nome == resource.data.nome;
+
+      allow delete: if false;
+    }
+
+    // Condomínios: leitura pública necessária para login do porteiro (FASE 1).
+    // Escrita apenas autenticado. Próximo P0: Auth de porteiro + restringir read.
+    match /condominios/{condoId} {
+      allow read: if true;
+      allow create, update: if isSignedIn() && hasNoPasswordField();
+      allow delete: if false;
+
+      // Subcoleções operacionais — FASE 1 permissiva para porteiro sem Auth.
+      // TODO(P0): exigir request.auth após Auth de porteiro.
+      match /encomendas/{encomendaId} {
+        allow read, write: if true;
+      }
+      match /historico/{historicoId} {
+        allow read, write: if true;
+      }
+      match /relatorios/{relatorioId} {
+        allow read, write: if true;
+      }
+    }
+
+    match /porteiros/{porteiroId} {
+      allow read: if true;
+      allow create, update, delete: if isSignedIn();
+    }
+  }
+}

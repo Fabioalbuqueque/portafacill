@@ -1,6 +1,12 @@
-import { HistoricoItem } from '../models';
+import { HistoricoItem, Turno } from '../models';
 
 export type PlantaoTurno = 'diurno' | 'noturno';
+
+/** Normaliza valores legados (`noite`) para o enum canônico. */
+export function normalizarTurno(turno: string | null | undefined): Turno {
+  if (turno === 'noite' || turno === 'noturno') return 'noturno';
+  return 'diurno';
+}
 
 export interface ResumoPlantao {
   turno: PlantaoTurno;
