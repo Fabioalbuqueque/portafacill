@@ -1,5 +1,5 @@
 import { Injectable, Inject, signal, computed, effect, OnDestroy, NgZone } from '@angular/core';
-import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc, collection, deleteDoc, query, orderBy, limit, deleteField } from '@angular/fire/firestore';
+import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc, collection, deleteDoc, query, orderBy, limit, deleteField, getDocs } from '@angular/fire/firestore';
 import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, signInWithCustomToken, sendPasswordResetEmail, User } from '@angular/fire/auth';
 import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
 import { environment } from '../../environments/environment';
@@ -14,7 +14,7 @@ import {
   ShiftReport,
   SindicoPerfil,
 } from '../models';
-import { montarResumoDia, ResumoDiaPlantoes, classificarPlantao, normalizarTurno, mascararWpp } from '../utils/plantao.util';
+import { montarResumoDia, ResumoDiaPlantoes, classificarPlantao, normalizarTurno, mascararWpp, resumoPeriodo } from '../utils/plantao.util';
 import { RelatorioPdfService } from './relatorio-pdf.service';
 
 type FirebaseHistoricoItem = Omit<HistoricoItem, 'ts'> & { ts: string };
@@ -125,6 +125,55 @@ export class PortafacilService implements OnDestroy {
       enc.length,
       enc.reduce((s, e) => s + e.quantidade, 0)
     );
+  }
+
+  /**
+   * Busca on-demand de histórico para o resumo de um dia selecionado.
+   *
+   * O listener contínuo só carrega os 500 eventos mais recentes; para dias
+   * anteriores, essa função consulta a faixa de datas diretamente no
+   * Firestore. Use para gerar PDFs de dias antigos no painel do síndico.
+   */
+  async resumoDiaPlantoesCompleto(dataRef: Date, condominio?: string): Promise<ResumoDiaPlantoes> {
+    const cond = condominio || this.condominioAtivo();
+    const { from, to } = resumoPeriodo(dataRef);
+    const extra = await this.buscarHistoricoFaixa(cond, from, to);
+
+    // Mescla o que já está em memória com o que foi buscado, deduplicando por id.
+    const memorizado = this.state().historico.filter(h => h.condominio === cond);
+    const porId = new Map<string, HistoricoItem>();
+    for (const h of memorizado) porId.set(h.id ?? `${h.condominio}-${h.ts.getTime()}-${h.msg}`, h);
+    for (const h of extra) {
+      const chave = h.id ?? `${h.condominio}-${h.ts.getTime()}-${h.msg}`;
+      if (!porId.has(chave)) porId.set(chave, h);
+    }
+    const historico = Array.from(porId.values());
+
+    const enc = Array.from(this.state().encomendas.values()).filter(e => e.condominio === cond);
+    return montarResumoDia(
+      historico,
+      cond,
+      dataRef,
+      enc.length,
+      enc.reduce((s, e) => s + e.quantidade, 0)
+    );
+  }
+
+  /** Consulta eventos do histórico dentro de uma faixa de datas (para dias anteriores). */
+  private async buscarHistoricoFaixa(condominio: string, from: Date, to: Date): Promise<HistoricoItem[]> {
+    try {
+      const slug = condominio.toLowerCase().replace(/\s+/g, '_');
+      const q = query(collection(this.firestore, `condominios/${slug}/historico`), orderBy('ts', 'asc'));
+      const snap = await this.ngZone.run(() => getDocs(q));
+      return snap.docs
+        .map(d => this.parseHistoricoFirebase(d.id, d.data()))
+        .filter((h): h is HistoricoItem => !!h)
+        .filter(h => h.ts >= from && h.ts <= to)
+        .filter(h => h.condominio === condominio);
+    } catch (error) {
+      console.error('❌ Erro ao buscar histórico por faixa:', error);
+      return [];
+    }
   }
 
   // Computed para condomínio ativo (para efeitos reativos)

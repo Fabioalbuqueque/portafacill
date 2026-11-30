@@ -1,9 +1,9 @@
-import { Component, signal, computed } from '@angular/core';
+import { Component, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PortafacilService } from '../../services/portafacil.service';
 import { RelatorioPdfService } from '../../services/relatorio-pdf.service';
-import { formatarDataBr } from '../../utils/plantao.util';
+import { formatarDataBr, ResumoDiaPlantoes } from '../../utils/plantao.util';
 
 @Component({
   selector: 'app-painel-sindico',
@@ -21,9 +21,11 @@ export class PainelSindicoComponent {
   codigoLiberacaoAtual = signal('000000');
   dataRelatorio = this.hojeInput();
 
-  resumoDia = computed(() =>
-    this.pf.resumoDiaPlantoes(this.parseData(this.dataRelatorio), this.condominioSelecionado)
-  );
+  /** Resumo completo: inclui eventos de dias anteriores (busca on-demand). */
+  resumoDia = signal<ResumoDiaPlantoes>(null!);
+
+  /** Indica se o resumo está sendo carregado do Firestore. */
+  carregando = signal(false);
 
   constructor(
     public pf: PortafacilService,
@@ -34,6 +36,23 @@ export class PainelSindicoComponent {
       this.condominioSelecionado = this.condominios()[0] || '';
     }
     this.carregarCodigo();
+
+    // Recarrega o resumo quando a data ou o condomínio mudarem.
+    effect(async () => {
+      const data = this.parseData(this.dataRelatorio);
+      await this.recarregarResumo(data);
+    });
+  }
+
+  /** Busca o resumo completo (eventos de dias anteriores inclusos). */
+  private async recarregarResumo(dataRef: Date): Promise<void> {
+    this.carregando.set(true);
+    try {
+      const resumo = await this.pf.resumoDiaPlantoesCompleto(dataRef, this.condominioSelecionado);
+      this.resumoDia.set(resumo);
+    } finally {
+      this.carregando.set(false);
+    }
   }
 
   condominios(): string[] {

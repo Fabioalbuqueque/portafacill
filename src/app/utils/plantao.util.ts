@@ -1,4 +1,5 @@
 import { HistoricoItem, Turno } from '../models';
+import { startOfDay, periodoTurno } from './date.util';
 
 export type PlantaoTurno = 'diurno' | 'noturno';
 
@@ -35,10 +36,6 @@ export interface ResumoDiaPlantoes {
   noturno: ResumoPlantao;
   pendentesAptos: number;
   pendentesItens: number;
-}
-
-function startOfDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
 function isSameDay(a: Date, b: Date): boolean {
@@ -88,4 +85,17 @@ export function montarResumoDia(
 
 export function formatarDataBr(d: Date): string {
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+/**
+ * Período (início/fim) de um resumo de dia selecionado.
+ * O noturno vai de 19h do dia até 06:59 do dia seguinte.
+ * Diurno: 07:00–18:59 do mesmo dia.
+ *
+ * Usado pela busca on-demand no Firestore para garantir que eventos
+ * de dias anteriores estejam inclusos, mesmo fora da janela dos
+ * 500 mais recentes carregada pelo listener contínuo.
+ */
+export function resumoPeriodo(dataRef: Date): { from: Date; to: Date } {
+  return periodoTurno(dataRef, 'noturno');
 }
