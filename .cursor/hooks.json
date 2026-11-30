@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeSubmitPrompt": [
+      {
+        "command": "'C:\\Users\\Fabio\\AppData\\Roaming\\uv\\tools\\specify-cli\\Scripts\\python.exe' .specify/events.py speckit.companion.on-prompt user_prompt_submit 10 suppress",
+        "type": "command",
+        "timeout": 15,
+        "matcher": "*",
+        "__speckit_event__": true
+      }
+    ],
+    "stop": [
+      {
+        "command": "'C:\\Users\\Fabio\\AppData\\Roaming\\uv\\tools\\specify-cli\\Scripts\\python.exe' .specify/events.py speckit.companion.on-stop stop 10 suppress",
+        "type": "command",
+        "timeout": 15,
+        "matcher": "*",
+        "__speckit_event__": true
+      }
+    ]
+  }
+}
