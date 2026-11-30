@@ -99,7 +99,7 @@
         {{ h.tipo === 'retirada' ? 'Retirada' : 'Chegada' }}
       </span>
     </div>
-    <div class="hist-detalhe">{{ h.ts | date:'HH:mm · dd/MM/yyyy' }}{{ h.wpp ? ' · ' + h.wpp : '' }}</div>
+    <div class="hist-detalhe">{{ h.ts | date:'HH:mm · dd/MM/yyyy' }}{{ h.wpp ? ' · ' + pf.mascararWpp(h.wpp) : '' }}</div>
     <div class="hist-msg">{{ h.msg }}</div>
   </div>
 </ng-container>

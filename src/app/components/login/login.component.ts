@@ -18,7 +18,6 @@ export class LoginComponent {
   tela      = signal<'login' | 'recuperar'>('login');
   modoCadastroSindico = signal(false);
   erroSenha = signal(false);
-  recStep   = signal(1);
   condominioSelecionado = '';
 
   nome  = '';
@@ -31,8 +30,7 @@ export class LoginComponent {
   senhaCadastro = '';
   whatsCadastro = '';
   codigoLiberacaoPorteiro = '';
-  recCodigo    = '';
-  recNovaSenha = '';
+  recEmail = '';
 
   private emailValido(email: string): boolean {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
@@ -69,16 +67,17 @@ export class LoginComponent {
     if (this.tipo() === 'porteiro') {
       if (!this.condominioPorteiroValido()) { this.pf.toast('Selecione o condomínio.'); return; }
       if (!this.codigoLiberacaoPorteiro.trim()) { this.pf.toast('Informe o código de liberação.'); return; }
-      if (!await this.pf.verificarCodigoLiberacao(this.condominioSelecionado, this.codigoLiberacaoPorteiro.trim())) {
-        return;
-      }
       if (!this.nome.trim()) { this.pf.toast('Selecione seu nome.'); return; }
-      this.pf.logarPorteiro(
+      // O código é validado no servidor (Cloud Function) — não é mais lido
+      // do Firestore pelo cliente.
+      this.pf.definirCodigoLiberacaoPendente(this.codigoLiberacaoPorteiro.trim());
+      const ok = await this.pf.logarPorteiro(
         this.nome.trim(),
         this.cargo as 'Porteiro' | 'Gerente' | 'Zelador',
         this.turno as 'diurno' | 'noturno',
         this.condominioSelecionado
       );
+      if (!ok) this.pf.toast('Não foi possível entrar como porteiro.');
     } else {
       if (!this.emailValido(this.loginNomeSindico)) {
         this.pf.toast('Informe um email válido para o síndico.');
@@ -133,18 +132,21 @@ export class LoginComponent {
     this.whatsCadastro = '';
   }
 
-  solicitarCodigo(): void {
-    if (!this.pf.getWhatsSindico()) {
-      this.pf.toast('Cadastre o WhatsApp do síndico para recuperar a senha.');
+  /**
+   * P1.A6 — Recuperação de senha real via e-mail.
+   * O usuário informa o e-mail; o Firebase Auth envia o link de reset.
+   */
+  async solicitarCodigo(): Promise<void> {
+    const email = this.recEmail.trim().toLowerCase();
+    if (!this.emailValido(email)) {
+      this.pf.toast('Informe o e-mail do síndico.');
       return;
     }
-    this.recStep.set(2);
-    this.pf.toast(`Código enviado para o WhatsApp ${this.pf.getWhatsSindicoMascara()}!`);
-  }
-
-  redefinirSenha(): void {
-    if (!this.recCodigo || !this.recNovaSenha) { this.pf.toast('Preencha o código e a nova senha.'); return; }
-    this.pf.toast('Senha redefinida com sucesso!');
-    setTimeout(() => this.tela.set('login'), 1500);
+    const ok = await this.pf.recuperarSenhaSindico(email);
+    if (ok) {
+      // Volta para o login após alguns segundos, permitindo que o usuário leia
+      // o toast "E-mail enviado".
+      setTimeout(() => this.tela.set('login'), 2500);
+    }
   }
 }

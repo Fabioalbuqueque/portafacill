@@ -8,6 +8,19 @@ export function normalizarTurno(turno: string | null | undefined): Turno {
   return 'diurno';
 }
 
+/**
+ * P1.A9 — Máscara de WhatsApp para exibição em interface (LGPD).
+ * Mantém os 4 últimos dígitos e esconde o resto.
+ * @param numero Número de telefone (dígitos apenas).
+ * @returns Ex.: '***-4321' ou '***' para números curtos.
+ */
+export function mascararWpp(numero: string | null | undefined): string {
+  if (!numero) return '';
+  const digitos = numero.replace(/\D/g, '');
+  if (digitos.length <= 4) return digitos;
+  return '***' + digitos.substring(digitos.length - 4);
+}
+
 export interface ResumoPlantao {
   turno: PlantaoTurno;
   chegadas: number;

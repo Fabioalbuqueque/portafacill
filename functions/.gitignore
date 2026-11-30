@@ -1,0 +1,12 @@
+# Dependências
+node_modules/
+
+# Logs
+*.log
+
+# Configuração local (não versionar credenciais)
+.firebaserc
+
+# Artefatos de deploy
+dist/
+build/

@@ -1,7 +1,8 @@
 import { Injectable, Inject, signal, computed, effect, OnDestroy, NgZone } from '@angular/core';
 import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc, collection, deleteDoc, query, orderBy, limit, deleteField } from '@angular/fire/firestore';
-import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from '@angular/fire/auth';
+import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, signInWithCustomToken, sendPasswordResetEmail, User } from '@angular/fire/auth';
 import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
+import { environment } from '../../environments/environment';
 import {
   Encomenda,
   HistoricoItem,
@@ -13,7 +14,7 @@ import {
   ShiftReport,
   SindicoPerfil,
 } from '../models';
-import { montarResumoDia, ResumoDiaPlantoes, classificarPlantao, normalizarTurno } from '../utils/plantao.util';
+import { montarResumoDia, ResumoDiaPlantoes, classificarPlantao, normalizarTurno, mascararWpp } from '../utils/plantao.util';
 import { RelatorioPdfService } from './relatorio-pdf.service';
 
 type FirebaseHistoricoItem = Omit<HistoricoItem, 'ts'> & { ts: string };
@@ -178,6 +179,7 @@ export class PortafacilService implements OnDestroy {
     this.ngZone.run(() => setDoc(doc(this.firestore, `porteiros/${id}`), {
       nome,
       condominio,
+      condominioId: this.condominioDocId(condominio),
       updatedAt: new Date().toISOString(),
     }).catch(err => console.error('❌ Erro ao salvar porteiro:', err)));
   }
@@ -224,17 +226,21 @@ export class PortafacilService implements OnDestroy {
 
   /** Restaura sessão alinhada ao estado do Firebase Auth (síndico). */
   private bindAuthSession(): void {
-    this.authUnsubscribe = onAuthStateChanged(this.auth, (user) => {
+    this.authUnsubscribe = onAuthStateChanged(this.auth, async (user) => {
       const raw = localStorage.getItem(this.SESSION_STORAGE_KEY);
       const stored = raw ? this.parseSessaoStorage(raw) : null;
 
       if (user) {
         this.listenSindicos();
+        this.listenCondominios();
       } else {
         this.sindicoUnsubscribe?.();
         this.sindicoUnsubscribe = null;
+        this.condominioUnsubscribe?.();
+        this.condominioUnsubscribe = null;
       }
 
+      // Sessão do síndico só se restaura com um usuário Auth ativo (email).
       if (stored?.tipo === 'sindico') {
         if (user) {
           this.applyRestoredSession(stored);
@@ -244,18 +250,38 @@ export class PortafacilService implements OnDestroy {
         return;
       }
 
-      // Porteiro ainda sem Firebase Auth (próximo P0): restaura só sessão local
-      if (stored?.tipo === 'porteiro' && !this.sessao()) {
-        this.applyRestoredSession(stored);
+      // Sessão do porteiro exige usuário autenticado com as claims de porteiro
+      // (role + condominioId emitidos pela Cloud Function), senão limpa.
+      if (stored?.tipo === 'porteiro') {
+        const claimsOk = user ? await this.porteiroDoCondominio(user, stored.predioNome) : false;
+        if (user && claimsOk && !this.sessao()) {
+          this.applyRestoredSession(stored);
+        } else if (!user) {
+          this.clearLocalSession();
+        }
       }
     });
   }
 
+  /** Confere se o usuário autenticado é porteiro do condomínio informado. */
+  private async porteiroDoCondominio(user: User, predioNome: string): Promise<boolean> {
+    try {
+      const token = await user.getIdTokenResult();
+      return token.claims['role'] === 'porteiro'
+        && token.claims['condominioId'] === this.condominioDocId(predioNome);
+    } catch (error) {
+      console.error('❌ Erro ao ler claims do porteiro:', error);
+      return false;
+    }
+  }
+
   private initializeFirebaseSync(): void {
     try {
-      this.listenCondominios();
+      // Porteiros (nomes cadastrados) são públicos — a tela de login precisa
+      // listá-los antes do Auth. O sigilo real é o código de liberação.
       this.listenPorteiros();
-      // listenSindicos só após Auth (bindAuthSession) — regras bloqueiam leitura anônima
+      // Condomínios (incluem o código de liberação) e perfis de síndico só
+      // são lidos com um usuário autenticado — regras bloqueiam leitura anônima.
       this.firebaseReady.set(true);
     } catch (error) {
       console.error('❌ Erro ao inicializar Firebase:', error);
@@ -281,6 +307,7 @@ export class PortafacilService implements OnDestroy {
     collection(this.firestore, 'porteiros'),
     (snapshot) => {
       const map: Record<string, string[]> = {};
+      const condominios = new Set<string>();
       snapshot.docs.forEach(doc => {
         const data = doc.data();
         const nome = data['nome'];
@@ -289,9 +316,15 @@ export class PortafacilService implements OnDestroy {
           const key = condominio.trim();
           if (!map[key]) map[key] = [];
           map[key].push(nome.trim());
+          condominios.add(key);
         }
       });
-      this.updateState({ porteirosPorCondominio: map });
+      // A coleção de porteiros é pública (login), então ela é a fonte da
+      // lista de condomínios antes do Auth — a de `condominios` (código) é só de síndico.
+      this.updateState({
+        porteirosPorCondominio: map,
+        condominios: Array.from(condominios),
+      });
     },
     (error) => {
       console.error('❌ Erro ao ouvir porteiros:', error);
@@ -320,7 +353,9 @@ export class PortafacilService implements OnDestroy {
         });
 
         this.updateState({
-          condominios: Array.from(new Set(condominios)),
+          // Funde com os condomínios já conhecidos (vindos de `porteiros`),
+          // caso um condomínio exista sem doc próprio em `condominios`.
+          condominios: Array.from(new Set([...this.state().condominios, ...condominios])),
           codigosLiberacao,
         });
       },
@@ -612,20 +647,20 @@ export class PortafacilService implements OnDestroy {
   /**
    * Autentica porteiro no Firebase e obtém sessão
    */
-  logarPorteiro(nome: string, cargo: Cargo, turno: Turno, condominioNome?: string): void {
+  async logarPorteiro(nome: string, cargo: Cargo, turno: Turno, condominioNome?: string): Promise<boolean> {
     if (!nome?.trim()) {
       this.toast('❌ Nome do porteiro é obrigatório');
-      return;
+      return false;
     }
 
     if (!this.cadastroInicialConcluido()) {
       this.toast('⚠️ Síndico precisa concluir o cadastro inicial');
-      return;
+      return false;
     }
 
     if (!condominioNome || !this.listarCondominios().includes(condominioNome)) {
       this.toast('❌ Selecione um condomínio válido');
-      return;
+      return false;
     }
 
     const porteiros = this.getPorteiros(condominioNome);
@@ -633,11 +668,17 @@ export class PortafacilService implements OnDestroy {
 
     if (!porteiroExiste) {
       this.toast('❌ Porteiro não cadastrado pelo síndico');
-      return;
+      return false;
     }
 
     const predioNome = condominioNome || this.state().nomeCondominio;
     const predioId = this.condominioDocId(predioNome);
+
+    // Autentica via Custom Token emitido pela Cloud Function.
+    // A função valida o código de liberação no servidor (não vem para o cliente).
+    const autenticado = await this.entrarComoPorteiro(nome.trim(), predioNome);
+    if (!autenticado) return false;
+
     this.updateState({ nomeCondominio: predioNome });
     this.sessao.set({
       tipo: 'porteiro',
@@ -650,6 +691,61 @@ export class PortafacilService implements OnDestroy {
     });
     this.saveSessionToStorage();
     this.tela.set('app');
+    return true;
+  }
+
+  /**
+   * Chama a Cloud Function `entrarComoPorteiro` para obter um Custom Token
+   * e autentica o porteiro no Firebase Auth. O código de liberação é validado
+   * no servidor — o cliente nunca lê esse campo do Firestore.
+   */
+  private async entrarComoPorteiro(nome: string, condominio: string): Promise<boolean> {
+    const codigo = this.codigoLiberacaoPendente;
+    this.codigoLiberacaoPendente = '';
+    if (!codigo) {
+      this.toast('❌ Informe o código de liberação.');
+      return false;
+    }
+
+    const { region, name } = environment.functions;
+    const url = `https://${region}-${environment.firebase.projectId}.cloudfunctions.net/${name}`;
+
+    try {
+      const resposta = await this.ngZone.run(() => fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: { nome, condominio, codigo } }),
+      }));
+
+      const corpo = await resposta.json().catch(() => ({}));
+
+      if (!resposta.ok) {
+        const mensagem = corpo?.error?.message || 'Não foi possível autenticar o porteiro.';
+        this.toast(`❌ ${mensagem}`);
+        return false;
+      }
+
+      const token = corpo?.result?.token;
+      if (typeof token !== 'string' || !token) {
+        this.toast('❌ Resposta inválida do servidor.');
+        return false;
+      }
+
+      await this.ngZone.run(() => signInWithCustomToken(this.auth, token));
+      return true;
+    } catch (error) {
+      console.error('❌ Erro ao autenticar porteiro:', error);
+      this.toast('❌ Erro ao autenticar o porteiro.');
+      return false;
+    }
+  }
+
+  /** Código digitado pelo porteiro, guardado só até a chamada da Function. */
+  private codigoLiberacaoPendente = '';
+
+  /** Recebe o código digitado na tela de login antes de autenticar o porteiro. */
+  definirCodigoLiberacaoPendente(codigo: string): void {
+    this.codigoLiberacaoPendente = codigo.trim();
   }
 
   /**
@@ -711,6 +807,35 @@ export class PortafacilService implements OnDestroy {
   }
 
   // ── VALIDAÇÕES ────────────────────────────────────────
+
+  /**
+   * Envia e-mail de recuperação de senha do síndico (P1.A6).
+   * Usa `sendPasswordResetEmail` do Firebase Auth — o link chega no e-mail
+   * cadastrado, não mais no WhatsApp.
+   */
+  async recuperarSenhaSindico(email: string): Promise<boolean> {
+    const emailLimpo = email.trim().toLowerCase();
+    if (!this.emailValido(emailLimpo)) {
+      this.toast('❌ Informe um e-mail válido');
+      return false;
+    }
+
+    try {
+      await this.ngZone.run(() => sendPasswordResetEmail(this.auth, emailLimpo));
+      this.toast('✅ E-mail de recuperação enviado');
+      return true;
+    } catch (error: any) {
+      if (error?.code === 'auth/user-not-found') {
+        this.toast('❌ E-mail não cadastrado');
+      } else if (error?.code === 'auth/too-many-requests') {
+        this.toast('❌ Muitas tentativas. Tente mais tarde.');
+      } else {
+        console.error('❌ Erro ao enviar e-mail de recuperação:', error);
+        this.toast('❌ Não foi possível enviar o e-mail');
+      }
+      return false;
+    }
+  }
 
   private signInSindico(email: string, senha: string): Promise<boolean> {
     return this.ngZone.run(() => signInWithEmailAndPassword(this.auth, email, senha)
@@ -1150,6 +1275,13 @@ async cadastrarInicial(
   }
 
   // ── WHATSAPP ──────────────────────────────────────────
+
+  /**
+   * P1.A9 — Retorna o número de WhatsApp mascarado para exibição (LGPD).
+   */
+  mascararWpp(numero: string | null | undefined): string {
+    return mascararWpp(numero);
+  }
 
   /**
    * Abre WhatsApp com mensagem pré-preenchida

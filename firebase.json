@@ -4,5 +4,19 @@
   },
   "storage": {
     "rules": "storage.rules"
-  }
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "runtime": "nodejs20",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "functions/.gitignore",
+        "functions/test.js",
+        "dist"
+      ]
+    }
+  ]
 }

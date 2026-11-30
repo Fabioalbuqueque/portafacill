@@ -108,25 +108,13 @@
         <p>Recuperar senha</p>
       </div>
       <p style="font-size:13px;color:#64748b;margin-bottom:1rem;line-height:1.5">
-        Vamos enviar um código de 6 dígitos para o WhatsApp cadastrado: {{ pf.getWhatsSindicoMascara() }}.
+        Informe o e-mail cadastrado do síndico. Enviaremos um link para redefinir a senha.
       </p>
-
-      <ng-container *ngIf="recStep() === 1">
-        <button class="btn btn-primary" (click)="solicitarCodigo()">Enviar código pelo WhatsApp</button>
-      </ng-container>
-
-      <ng-container *ngIf="recStep() === 2">
-        <div class="form-group">
-          <label>Código recebido</label>
-          <input [(ngModel)]="recCodigo" placeholder="Ex: 123456" maxlength="6" />
-        </div>
-        <div class="form-group">
-          <label>Nova senha</label>
-          <input type="password" [(ngModel)]="recNovaSenha" placeholder="Nova senha" />
-        </div>
-        <button class="btn btn-primary" (click)="redefinirSenha()">Redefinir senha</button>
-      </ng-container>
-
+      <div class="form-group">
+        <label>E-mail do síndico</label>
+        <input [(ngModel)]="recEmail" type="email" placeholder="nome@empresa.com" />
+      </div>
+      <button class="btn btn-primary" (click)="solicitarCodigo()">Enviar e-mail de recuperação</button>
       <button class="btn-link" style="margin-top:12px;display:block;text-align:center" (click)="tela.set('login')">
         Voltar ao login
       </button>
