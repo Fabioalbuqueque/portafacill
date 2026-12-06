@@ -56,11 +56,19 @@ export class PortariaComponent {
    * Abre a agenda do telefone para selecionar um número.
    */
   async selecionarDaAgenda(): Promise<void> {
+    if (!this.agendaDisponivel()) {
+      this.pf.toast('⚠️ Funcionalidade disponível apenas no app mobile');
+      return;
+    }
+
     const telefone = await this.agenda.selecionarTelefone();
     if (telefone) {
       this.fWpp = this.pf.formatarTelefone(telefone);
       this.onAptoChange();
       this.pf.toast('✅ Número selecionado da agenda');
+    } else {
+      // Usuário cancelou ou erro
+      this.pf.toast('ℹ️ Número não selecionado');
     }
   }
 
