@@ -1397,27 +1397,40 @@ async cadastrarInicial(
 
   /**
    * Verifica código de liberação
+   * Valida localmente sem precisar de Firestore (para porteiro não autenticado)
    */
   async verificarCodigoLiberacao(condominioNome: string, codigo: string): Promise<boolean> {
-    let esperado = await this.codigoLiberacao(condominioNome);
+    const st = this.state();
+    const condominio = condominioNome.trim();
 
-    if (!esperado) {
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      esperado = await this.codigoLiberacao(condominioNome);
+    // 1. Tenta buscar do mapa em memória
+    const doMapa = st.codigosLiberacao[condominio]
+      || Object.entries(st.codigosLiberacao).find(([k]) => k.toLowerCase() === condominio.toLowerCase())?.[1];
+
+    if (doMapa) {
+      if (codigo.trim() !== doMapa) {
+        this.toast('❌ Código de liberação inválido.');
+        return false;
+      }
+      return true;
     }
 
-    if (!esperado) {
-      this.toast('⏳ Código ainda não disponível. Tente novamente em alguns segundos.');
-      return false;
+    // 2. Tenta buscar do perfil do síndico
+    const sindico = st.sindicos.find(
+      s => s.condominio?.toLowerCase().trim() === condominio.toLowerCase().trim()
+    );
+
+    if (sindico?.codigoLiberacao) {
+      if (codigo.trim() !== sindico.codigoLiberacao) {
+        this.toast('❌ Código de liberação inválido.');
+        return false;
+      }
+      return true;
     }
 
-    const fornecido = codigo.trim();
-    if (fornecido !== esperado) {
-      this.toast('❌ Código de liberação inválido. Verifique com o síndico.');
-      return false;
-    }
-
-    return true;
+    // 3. Se não encontrou em lugar nenhum
+    this.toast('❌ Código não encontrado. O síndico precisa criar o código de liberação.');
+    return false;
   }
 
   // ── ALMOÇO ────────────────────────────────────────────
