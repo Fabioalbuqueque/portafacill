@@ -11,6 +11,12 @@
     ".cursor/skills/speckit-plan/SKILL.md": "795dcd75712d99e2a7af4455d71fbe998482e1b330c6f1762288875dd3bddb58",
     ".cursor/skills/speckit-checklist/SKILL.md": "1664843c69778c9918b789f334dfb3212ef38e3af749ac4bd83e57b62c83ac91",
     ".cursor/skills/speckit-specify/SKILL.md": "fac3b26db0cbd8304d362f0fab7caae0d2198c975fcde178fdba74e44f75bab5",
-    ".cursor/skills/speckit-tasks/SKILL.md": "bbfc2633b324edbe201834ad25887d740aff8575c28fe0dd61b99a8570f28474"
+    ".cursor/skills/speckit-tasks/SKILL.md": "bbfc2633b324edbe201834ad25887d740aff8575c28fe0dd61b99a8570f28474",
+    ".specify/events.py": "af8e5daa02a87c4d49118ebcf45e76a5a6094e968074ded52aac7c475fa7c3e6",
+    ".cursor/hooks.json": "c12b9d2c2b00e39a0db77dc007a26d039279586f1ea8d6feb3fd562f94b6ae7a"
+  },
+  "ownership_modes": {
+    ".specify/events.py": "shared",
+    ".cursor/hooks.json": "partial"
   }
 }

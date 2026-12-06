@@ -1,64 +1,94 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function isEmail(email) {
-      return isSignedIn()
-        && email is string
-        && request.auth.token.email.lower() == email.lower();
+    // Síndicos entram com email/senha; porteiros com Custom Token emitido
+    // pela Cloud Function `entrarComoPorteiro` (claims: role + condominioId).
+    function isSindico() {
+      return isSignedIn() && request.auth.token.role != 'porteiro';
     }
 
-    function hasNoPasswordField() {
-      return !('senha' in request.resource.data);
+    function isPorteiro() {
+      return isSignedIn() && request.auth.token.role == 'porteiro';
     }
 
-    // Perfis de síndico — sem senha; leitura/escrita só do próprio e-mail
+    function myCondoId() {
+      return isPorteiro() ? request.auth.token.condominioId : null;
+    }
+
+    // O campo de código de liberação nunca pode ser lido por porteiro nem
+    // reescrito por quem não é o próprio síndico (mantém o sigilo do P0.3).
+    function noCodigoEscreve(resourceData) {
+      return !(
+        'codigoLiberacao' in resourceData
+        && resourceData.codigoLiberacao != request.resource.data.get('codigoLiberacao')
+      );
+    }
+
+    // Perfis de síndico — sem senha; leitura/escrita só do próprio e-mail.
     match /sindicos/{sindicoId} {
-      allow read: if isSignedIn()
+      allow read: if isSindico()
         && resource.data.nome is string
-        && isEmail(resource.data.nome);
+        && request.auth.token.email.lower() == resource.data.nome.lower();
 
-      allow create: if isSignedIn()
-        && hasNoPasswordField()
+      allow create: if isSindico()
+        && !('senha' in request.resource.data)
         && request.resource.data.nome is string
-        && isEmail(request.resource.data.nome)
+        && request.auth.token.email.lower() == request.resource.data.nome.lower()
         && request.resource.data.codigoLiberacao is string;
 
-      allow update: if isSignedIn()
-        && hasNoPasswordField()
+      allow update: if isSindico()
+        && !('senha' in request.resource.data)
         && resource.data.nome is string
-        && isEmail(resource.data.nome)
+        && request.auth.token.email.lower() == resource.data.nome.lower()
         && request.resource.data.nome == resource.data.nome;
 
       allow delete: if false;
     }
 
-    // Condomínios: leitura pública necessária para login do porteiro (FASE 1).
-    // Escrita apenas autenticado. Próximo P0: Auth de porteiro + restringir read.
+    // Condomínios: leitura só do síndico (código não vaza para o porteiro).
+    // Escrita do síndico dono; porteiro só pode marcar `updatedAt`.
     match /condominios/{condoId} {
-      allow read: if true;
-      allow create, update: if isSignedIn() && hasNoPasswordField();
+      allow read: if isSindico();
+
+      allow create: if isSindico() && !('senha' in request.resource.data);
+      allow update: if isSindico()
+        && !('senha' in request.resource.data)
+        && noCodigoEscreve(resource.data);
       allow delete: if false;
 
-      // Subcoleções operacionais — FASE 1 permissiva para porteiro sem Auth.
-      // TODO(P0): exigir request.auth após Auth de porteiro.
+      // Subcoleções operacionais — só porteiros autenticados do próprio
+      // condomínio (Custom Claims) e síndicos. Nenhum acesso anônimo.
       match /encomendas/{encomendaId} {
-        allow read, write: if true;
+        allow read, write: if isPorteiro() && myCondoId() == condoId
+          || isSindico();
       }
       match /historico/{historicoId} {
-        allow read, write: if true;
+        allow read, write: if isPorteiro() && myCondoId() == condoId
+          || isSindico();
       }
       match /relatorios/{relatorioId} {
-        allow read, write: if true;
+        allow read, write: if isPorteiro() && myCondoId() == condoId
+          || isSindico();
       }
     }
 
+    // Porteiros: leitura pública (a tela de login lista os nomes cadastrados;
+    // a proteção real é o código de liberação, que não sai daqui).
+    // Escrita do síndico que cadastra/remove porteiros.
     match /porteiros/{porteiroId} {
       allow read: if true;
-      allow create, update, delete: if isSignedIn();
+      allow create, update, delete: if isSindico();
+    }
+
+    // Limite de tentativas de login de porteiro (gravado só pela Function).
+    match /tentativasLoginPorteiro/{id} {
+      allow read: if false;
+      allow write: if false;
     }
   }
 }

@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ModalRetiradaComponent } from '../modal-retirada/modal-retirada.component';
 import { PainelSindicoComponent } from '../painel-sindico/painel-sindico.component';
 import { PortafacilService } from '../../services/portafacil.service';
+import { AgendaService } from '../../services/agenda.service';
 import { Encomenda } from '../../models';
 
 @Component({
@@ -31,7 +32,10 @@ export class PortariaComponent {
   encB = computed(() => this.pf.getEncomendasBloco('B'));
   relatorios = computed(() => this.pf.relatorios());
 
-  constructor(public pf: PortafacilService) {
+  constructor(
+    public pf: PortafacilService,
+    private agenda: AgendaService
+  ) {
     if (this.isSindico()) {
       this.aba.set('sindico');
     }
@@ -46,6 +50,26 @@ export class PortariaComponent {
     if (wppSalvo && !this.fWpp) { this.fWpp = wppSalvo; }
     this.wppSalvoHint.set(!!wppSalvo);
     this.gerarPreview();
+  }
+
+  /**
+   * Abre a agenda do telefone para selecionar um número.
+   */
+  async selecionarDaAgenda(): Promise<void> {
+    if (!this.agendaDisponivel()) {
+      this.pf.toast('⚠️ Funcionalidade disponível apenas no app mobile');
+      return;
+    }
+
+    const telefone = await this.agenda.selecionarTelefone();
+    if (telefone) {
+      this.fWpp = this.pf.formatarTelefone(telefone);
+      this.onAptoChange();
+      this.pf.toast('✅ Número selecionado da agenda');
+    } else {
+      // Usuário cancelou ou erro
+      this.pf.toast('ℹ️ Número não selecionado');
+    }
   }
 
   gerarPreview(): void {
@@ -115,5 +139,12 @@ export class PortariaComponent {
 
   formatarData(data: Date): string {
     return new Date(data).toLocaleString('pt-BR');
+  }
+
+  /**
+   * Retorna true se a agenda está disponível (apenas em app nativo).
+   */
+  agendaDisponivel(): boolean {
+    return this.agenda.isDisponivel();
   }
 }

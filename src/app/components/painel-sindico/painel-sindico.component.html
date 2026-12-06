@@ -7,7 +7,12 @@
   <p style="font-size:13px;color:#64748b;margin-bottom:12px">
     Plantões: <strong>Diurno 07h–19h</strong> · <strong>Noturno 19h–07h</strong> — {{ labelDataResumo() }}
   </p>
-  <div class="panel-grid" style="margin-bottom:12px">
+
+  <div *ngIf="carregando()" style="color:#64748b;font-size:13px;margin-bottom:8px">
+    Carregando histórico do dia…
+  </div>
+
+  <div *ngIf="!carregando()" class="panel-grid" style="margin-bottom:12px">
     <div class="stat-card">
       <div class="stat-num">{{ resumoDia().diurno.chegadas }}</div>
       <div class="stat-label">Chegadas (dia)</div>
@@ -25,10 +30,11 @@
       <div class="stat-label">Retiradas (noite)</div>
     </div>
   </div>
-  <p style="font-size:12px;color:#64748b;margin-bottom:12px">
+
+  <p *ngIf="!carregando()" style="font-size:12px;color:#64748b;margin-bottom:12px">
     Pendentes agora: {{ resumoDia().pendentesAptos }} apto(s) · {{ resumoDia().pendentesItens }} item(ns)
   </p>
-  <button class="btn btn-primary" (click)="baixarPdfResumo()">Baixar PDF do resumo</button>
+  <button class="btn btn-primary" (click)="baixarPdfResumo()" [disabled]="carregando()">Baixar PDF do resumo</button>
 </div>
 
 <p class="secao-titulo">Situação atual</p>
@@ -99,7 +105,7 @@
         {{ h.tipo === 'retirada' ? 'Retirada' : 'Chegada' }}
       </span>
     </div>
-    <div class="hist-detalhe">{{ h.ts | date:'HH:mm · dd/MM/yyyy' }}{{ h.wpp ? ' · ' + h.wpp : '' }}</div>
+    <div class="hist-detalhe">{{ h.ts | date:'HH:mm · dd/MM/yyyy' }}{{ h.wpp ? ' · ' + pf.mascararWpp(h.wpp) : '' }}</div>
     <div class="hist-msg">{{ h.msg }}</div>
   </div>
 </ng-container>

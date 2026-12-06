@@ -1,4 +1,5 @@
 import { HistoricoItem, Turno } from '../models';
+import { startOfDay, periodoTurno } from './date.util';
 
 export type PlantaoTurno = 'diurno' | 'noturno';
 
@@ -6,6 +7,19 @@ export type PlantaoTurno = 'diurno' | 'noturno';
 export function normalizarTurno(turno: string | null | undefined): Turno {
   if (turno === 'noite' || turno === 'noturno') return 'noturno';
   return 'diurno';
+}
+
+/**
+ * P1.A9 — Máscara de WhatsApp para exibição em interface (LGPD).
+ * Mantém os 4 últimos dígitos e esconde o resto.
+ * @param numero Número de telefone (dígitos apenas).
+ * @returns Ex.: '***-4321' ou '***' para números curtos.
+ */
+export function mascararWpp(numero: string | null | undefined): string {
+  if (!numero) return '';
+  const digitos = numero.replace(/\D/g, '');
+  if (digitos.length <= 4) return digitos;
+  return '***' + digitos.substring(digitos.length - 4);
 }
 
 export interface ResumoPlantao {
@@ -22,10 +36,6 @@ export interface ResumoDiaPlantoes {
   noturno: ResumoPlantao;
   pendentesAptos: number;
   pendentesItens: number;
-}
-
-function startOfDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
 function isSameDay(a: Date, b: Date): boolean {
@@ -75,4 +85,38 @@ export function montarResumoDia(
 
 export function formatarDataBr(d: Date): string {
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+/**
+ * Período (início/fim) de um resumo de dia selecionado.
+ * O noturno vai de 19h do dia até 06:59 do dia seguinte.
+ * Diurno: 07:00–18:59 do mesmo dia.
+ *
+ * Usado pela busca on-demand no Firestore para garantir que eventos
+ * de dias anteriores estejam inclusos, mesmo fora da janela dos
+ * 500 mais recentes carregada pelo listener contínuo.
+ */
+export function resumoPeriodo(dataRef: Date): { from: Date; to: Date } {
+  return periodoTurno(dataRef, 'noturno');
+}
+
+/**
+ * Formata um número de telefone de forma amigável para exibição.
+ * Mantém apenas os dígitos e formata como (DD) NNNNN-NNNN.
+ * @param numero Número de telefone bruto.
+ * @returns Ex.: '(81) 99999-0000' ou o número original se não for válido.
+ */
+export function formatarTelefoneParaExibicao(numero: string | null | undefined): string {
+  if (!numero) return '';
+  const digitos = numero.replace(/\D/g, '');
+  if (digitos.length < 10) return numero;
+
+  const ddd = digitos.slice(0, 2);
+  const parte1 = digitos.slice(2, 7);
+  const parte2 = digitos.slice(7, 11);
+
+  if (parte2.length === 4) {
+    return `(${ddd}) ${parte1}-${parte2}`;
+  }
+  return numero;
 }

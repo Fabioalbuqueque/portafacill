@@ -17,9 +17,9 @@
       </span>
       <span class="nome">{{ pf.sessao()?.nome }}</span>
       <div class="topo-acoes">
-       <!-- <button *ngIf="pf.sessao()?.turno === 'diurno'" class="btn-topo btn-topo-almoco" (click)="pf.iniciarAlmoco()">
+        <button *ngIf="pf.sessao()?.turno === 'diurno'" class="btn-topo btn-topo-almoco" (click)="pf.iniciarAlmoco()">
           Almoço
-        </button>-->
+        </button>
         <button class="btn-topo btn-topo-sair" (click)="pf.sair()">Sair</button>
       </div>
     </div>
@@ -94,7 +94,12 @@
       <div class="form-row-2">
         <div class="form-group">
           <label>WhatsApp do morador</label>
-          <input [(ngModel)]="fWpp" placeholder="81 99999-0000" (ngModelChange)="onAptoChange()" />
+          <div style="display: flex; gap: 8px;">
+            <input [(ngModel)]="fWpp" placeholder="81 99999-0000" (ngModelChange)="onAptoChange()" style="flex: 1;" />
+            <button class="btn btn-secondary" (click)="selecionarDaAgenda()" [disabled]="!agendaDisponivel()" title="Selecionar da agenda">
+              📇
+            </button>
+          </div>
           <div class="hint" *ngIf="wppSalvoHint()">📱 Número salvo anteriormente</div>
         </div>
         <div class="form-group">
@@ -172,7 +177,7 @@
             {{ h.tipo === 'retirada' ? 'Retirada' : 'Chegada' }}
           </span>
         </div>
-        <div class="hist-detalhe">{{ h.ts | date:'HH:mm · dd/MM/yyyy' }}{{ h.wpp ? ' · ' + h.wpp : '' }}</div>
+        <div class="hist-detalhe">{{ h.ts | date:'HH:mm · dd/MM/yyyy' }}{{ h.wpp ? ' · ' + pf.mascararWpp(h.wpp) : '' }}</div>
         <div class="hist-msg">{{ h.msg }}</div>
       </div>
     </ng-container>
