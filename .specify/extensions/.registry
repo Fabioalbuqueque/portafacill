@@ -2,9 +2,9 @@
   "schema_version": "1.0",
   "extensions": {
     "companion": {
-      "version": "0.29.0",
+      "version": "0.30.0",
       "source": "local",
-      "manifest_hash": "sha256:e8413574d977bf57552870bf74983b0f2c5a1038b1a6896406a8539ad75c7f09",
+      "manifest_hash": "sha256:5c1c9beb01523d2613a8e4f779ba4fd50a1dc733025f43687a68a3afb26c4117",
       "enabled": true,
       "priority": 10,
       "registered_commands": {
@@ -34,7 +34,7 @@
         ]
       },
       "registered_skills": [],
-      "installed_at": "2026-11-30T20:51:27.635716+00:00"
+      "installed_at": "2026-12-06T16:19:50.604927+00:00"
     }
   }
 }

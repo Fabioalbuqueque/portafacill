@@ -99,3 +99,24 @@ export function formatarDataBr(d: Date): string {
 export function resumoPeriodo(dataRef: Date): { from: Date; to: Date } {
   return periodoTurno(dataRef, 'noturno');
 }
+
+/**
+ * Formata um número de telefone de forma amigável para exibição.
+ * Mantém apenas os dígitos e formata como (DD) NNNNN-NNNN.
+ * @param numero Número de telefone bruto.
+ * @returns Ex.: '(81) 99999-0000' ou o número original se não for válido.
+ */
+export function formatarTelefoneParaExibicao(numero: string | null | undefined): string {
+  if (!numero) return '';
+  const digitos = numero.replace(/\D/g, '');
+  if (digitos.length < 10) return numero;
+
+  const ddd = digitos.slice(0, 2);
+  const parte1 = digitos.slice(2, 7);
+  const parte2 = digitos.slice(7, 11);
+
+  if (parte2.length === 4) {
+    return `(${ddd}) ${parte1}-${parte2}`;
+  }
+  return numero;
+}

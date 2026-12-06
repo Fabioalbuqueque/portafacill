@@ -2,6 +2,7 @@ import { Component, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PortafacilService } from '../../services/portafacil.service';
+import { AgendaService } from '../../services/agenda.service';
 
 @Component({
   selector: 'app-login',
@@ -42,7 +43,10 @@ export class LoginComponent {
     this.tela.set('login');
   }
 
-  constructor(public pf: PortafacilService) {}
+  constructor(
+    public pf: PortafacilService,
+    private agenda: AgendaService
+  ) {}
 
   setTipo(t: 'porteiro' | 'sindico'): void {
     this.tipo.set(t);
@@ -148,5 +152,23 @@ export class LoginComponent {
       // o toast "E-mail enviado".
       setTimeout(() => this.tela.set('login'), 2500);
     }
+  }
+
+  /**
+   * Abre a agenda do telefone para selecionar o número do WhatsApp.
+   */
+  async selecionarWhatsDaAgenda(): Promise<void> {
+    const telefone = await this.agenda.selecionarTelefone();
+    if (telefone) {
+      this.whatsCadastro = this.pf.formatarTelefone(telefone);
+      this.pf.toast('✅ Número selecionado da agenda');
+    }
+  }
+
+  /**
+   * Retorna true se a agenda está disponível.
+   */
+  agendaDisponivel(): boolean {
+    return this.agenda.isDisponivel();
   }
 }

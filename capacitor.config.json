@@ -1,0 +1,11 @@
+{
+  "appId": "com.portafacil.app",
+  "appName": "PortaFácil",
+  "webDir": "dist/portafacil/browser",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#FFFFFF"
+  }
+}

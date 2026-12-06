@@ -14,7 +14,7 @@ import {
   ShiftReport,
   SindicoPerfil,
 } from '../models';
-import { montarResumoDia, ResumoDiaPlantoes, classificarPlantao, normalizarTurno, mascararWpp, resumoPeriodo } from '../utils/plantao.util';
+import { montarResumoDia, ResumoDiaPlantoes, classificarPlantao, normalizarTurno, mascararWpp, resumoPeriodo, formatarTelefoneParaExibicao } from '../utils/plantao.util';
 import { RelatorioPdfService } from './relatorio-pdf.service';
 
 type FirebaseHistoricoItem = Omit<HistoricoItem, 'ts'> & { ts: string };
@@ -1330,6 +1330,15 @@ async cadastrarInicial(
    */
   mascararWpp(numero: string | null | undefined): string {
     return mascararWpp(numero);
+  }
+
+  /**
+   * Formata um número de telefone bruto de forma amigável para exibição.
+   * @param numero Número bruto (ex.: '+5581999990000').
+   * @returns Ex.: '(81) 99999-0000'.
+   */
+  formatarTelefone(numero: string | null | undefined): string {
+    return formatarTelefoneParaExibicao(numero);
   }
 
   /**

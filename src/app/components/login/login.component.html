@@ -23,7 +23,12 @@
         </div>
         <div class="form-group">
           <label>WhatsApp do síndico</label>
-          <input [(ngModel)]="whatsCadastro" placeholder="Ex: 81 99999-0000" />
+          <div style="display: flex; gap: 8px;">
+            <input [(ngModel)]="whatsCadastro" placeholder="Ex: 81 99999-0000" style="flex: 1;" />
+            <button class="btn btn-secondary" (click)="selecionarWhatsDaAgenda()" [disabled]="!agendaDisponivel()" title="Selecionar da agenda">
+              📇
+            </button>
+          </div>
         </div>
         <button class="btn btn-primary" (click)="concluirCadastroInicial()">Concluir cadastro inicial</button>
       </ng-container>
