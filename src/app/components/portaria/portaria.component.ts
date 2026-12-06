@@ -54,20 +54,23 @@ export class PortariaComponent {
 
   /**
    * Abre a agenda do telefone para selecionar um número.
+   * No browser, mostra aviso. No app nativo, abre a agenda.
    */
   async selecionarDaAgenda(): Promise<void> {
     if (!this.agendaDisponivel()) {
-      this.pf.toast('⚠️ Funcionalidade disponível apenas no app mobile');
+      // Em browser, mostrar aviso
+      this.pf.toast('📱 Para usar a agenda, instale o app mobile');
+      console.log('ℹ️ Botão de agenda clicado em browser');
       return;
     }
 
+    // Em app nativo, abrir agenda
     const telefone = await this.agenda.selecionarTelefone();
     if (telefone) {
       this.fWpp = this.pf.formatarTelefone(telefone);
       this.onAptoChange();
       this.pf.toast('✅ Número selecionado da agenda');
     } else {
-      // Usuário cancelou ou erro
       this.pf.toast('ℹ️ Número não selecionado');
     }
   }
