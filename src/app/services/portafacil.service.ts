@@ -1,6 +1,6 @@
 import { Injectable, Inject, signal, computed, effect, OnDestroy, NgZone } from '@angular/core';
 import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc, collection, deleteDoc, query, orderBy, limit, deleteField, getDocs } from '@angular/fire/firestore';
-import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, signInWithCustomToken, sendPasswordResetEmail, User } from '@angular/fire/auth';
+import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, User } from '@angular/fire/auth';
 import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
 import { environment } from '../../environments/environment';
 import {
@@ -695,6 +695,7 @@ export class PortafacilService implements OnDestroy {
 
   /**
    * Autentica porteiro no Firebase e obtém sessão
+   * Versão sem Cloud Functions: valida o código localmente
    */
   async logarPorteiro(nome: string, cargo: Cargo, turno: Turno, condominioNome?: string): Promise<boolean> {
     if (!nome?.trim()) {
@@ -720,13 +721,15 @@ export class PortafacilService implements OnDestroy {
       return false;
     }
 
+    // VALIDAÇÃO LOCAL: Confere o código de liberação
+    const codigoValido = await this.verificarCodigoLiberacao(condominioNome, this.codigoLiberacaoPendente);
+    if (!codigoValido) {
+      this.toast('❌ Código de liberação inválido');
+      return false;
+    }
+
     const predioNome = condominioNome || this.state().nomeCondominio;
     const predioId = this.condominioDocId(predioNome);
-
-    // Autentica via Custom Token emitido pela Cloud Function.
-    // A função valida o código de liberação no servidor (não vem para o cliente).
-    const autenticado = await this.entrarComoPorteiro(nome.trim(), predioNome);
-    if (!autenticado) return false;
 
     this.updateState({ nomeCondominio: predioNome });
     this.sessao.set({
@@ -740,56 +743,11 @@ export class PortafacilService implements OnDestroy {
     });
     this.saveSessionToStorage();
     this.tela.set('app');
+    this.toast('✅ Login realizado com sucesso!');
     return true;
   }
 
-  /**
-   * Chama a Cloud Function `entrarComoPorteiro` para obter um Custom Token
-   * e autentica o porteiro no Firebase Auth. O código de liberação é validado
-   * no servidor — o cliente nunca lê esse campo do Firestore.
-   */
-  private async entrarComoPorteiro(nome: string, condominio: string): Promise<boolean> {
-    const codigo = this.codigoLiberacaoPendente;
-    this.codigoLiberacaoPendente = '';
-    if (!codigo) {
-      this.toast('❌ Informe o código de liberação.');
-      return false;
-    }
-
-    const { region, name } = environment.functions;
-    const url = `https://${region}-${environment.firebase.projectId}.cloudfunctions.net/${name}`;
-
-    try {
-      const resposta = await this.ngZone.run(() => fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data: { nome, condominio, codigo } }),
-      }));
-
-      const corpo = await resposta.json().catch(() => ({}));
-
-      if (!resposta.ok) {
-        const mensagem = corpo?.error?.message || 'Não foi possível autenticar o porteiro.';
-        this.toast(`❌ ${mensagem}`);
-        return false;
-      }
-
-      const token = corpo?.result?.token;
-      if (typeof token !== 'string' || !token) {
-        this.toast('❌ Resposta inválida do servidor.');
-        return false;
-      }
-
-      await this.ngZone.run(() => signInWithCustomToken(this.auth, token));
-      return true;
-    } catch (error) {
-      console.error('❌ Erro ao autenticar porteiro:', error);
-      this.toast('❌ Erro ao autenticar o porteiro.');
-      return false;
-    }
-  }
-
-  /** Código digitado pelo porteiro, guardado só até a chamada da Function. */
+  /** Código digitado pelo porteiro, guardado só até a validação. */
   private codigoLiberacaoPendente = '';
 
   /** Recebe o código digitado na tela de login antes de autenticar o porteiro. */

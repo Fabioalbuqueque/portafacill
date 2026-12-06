@@ -72,8 +72,7 @@ export class LoginComponent {
       if (!this.condominioPorteiroValido()) { this.pf.toast('Selecione o condomínio.'); return; }
       if (!this.codigoLiberacaoPorteiro.trim()) { this.pf.toast('Informe o código de liberação.'); return; }
       if (!this.nome.trim()) { this.pf.toast('Selecione seu nome.'); return; }
-      // O código é validado no servidor (Cloud Function) — não é mais lido
-      // do Firestore pelo cliente.
+      // Validação local do código de liberação
       this.pf.definirCodigoLiberacaoPendente(this.codigoLiberacaoPorteiro.trim());
       const ok = await this.pf.logarPorteiro(
         this.nome.trim(),
