@@ -36,4 +36,8 @@ testem.log
 Thumbs.db
 functions/node_modules/
 
+# Android build artifacts (locais, gerados em ambiente do desenvolvedor)
+*.apk
+/android/local.properties
+
 .vercel
