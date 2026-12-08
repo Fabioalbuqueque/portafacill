@@ -1458,6 +1458,19 @@ async cadastrarInicial(
   }
 
   /**
+   * Inicia troca de plantão (para turnos)
+   */
+  iniciarTrocaPlantao(): void {
+    const s = this.sessao();
+    if (!s) {
+      this.toast('❌ Nenhuma sessão ativa');
+      return;
+    }
+
+    this.tela.set('lock');
+  }
+
+  /**
    * Finaliza turno do porteiro atual e gera PDF do relatório
    */
   private async finalizarTurno(): Promise<void> {
@@ -1518,6 +1531,56 @@ async cadastrarInicial(
       this.toast('⚠️ Erro ao gerar relatório do turno');
     }
   }
+
+  /**
+   * Gera relatório de troca de plantão para o síndico
+   */
+  private async gerarRelatorioTrocaPlantao(porteiroNome: string, substitutoNome: string, isAlmoco: boolean): Promise<void> {
+    try {
+      const s = this.sessao();
+      if (!s || s.tipo !== 'porteiro') return;
+
+      const condominio = s.predioNome;
+      const tsTroca = new Date();
+
+      const report: ShiftReport = {
+        id: `${isAlmoco ? 'almoco' : 'troca'}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+        condominio,
+        porteirNome: porteiroNome,
+        cargoPorteiro: s.cargo as Cargo,
+        turnoPorteiro: normalizarTurno(s.turno),
+        tsEntrada: s.tsEntrada,
+        tsSaida: tsTroca,
+        pdfUrl: '',
+        totalChegadas: 0,
+        totalRetiradas: 0,
+        criadoEm: tsTroca,
+      };
+
+      // Cria um PDF simples para a troca de plantão
+      const pdfBlob = await this.relatorioPdf.gerarRelatorioPdfTrocaPlantao(
+        report,
+        substitutoNome,
+        isAlmoco
+      );
+
+      // Salva PDF em Firebase Storage e atualiza URL
+      const pdfUrl = await this.uploadPdfShiftReport(report.id, pdfBlob, condominio);
+      report.pdfUrl = pdfUrl;
+
+      // Salva ShiftReport no Firestore
+      await this.salvarShiftReportFirebase(report);
+
+      // Atualiza estado
+      const st = this.state();
+      const relatorios = [...st.relatorios, report];
+      this.updateState({ relatorios });
+    } catch (error) {
+      console.error('❌ Erro ao gerar relatório de troca de plantão:', error);
+      this.toast('⚠️ Erro ao gerar relatório de troca de plantão');
+    }
+  }
+
 
   /**
    * Faz upload do PDF do ShiftReport para Firebase Storage
@@ -1582,6 +1645,9 @@ async cadastrarInicial(
       // ✅ FINALIZA TURNO E GERA PDF
       await this.finalizarTurno();
 
+      // ✅ GERA RELATÓRIO DA TROCA DE PLANTÃO PARA O SÍNDICO
+      await this.gerarRelatorioTrocaPlantao(alm.titularNome, nomeSubstituido, true);
+
       this.updateState({
         almoco: { ...alm, substituto: nomeSubstituido },
       });
@@ -1602,6 +1668,23 @@ async cadastrarInicial(
       this.toast('❌ Erro ao processar troca de plantão');
     }
   }
+
+  /**
+   * Cancela o período de almoço e retorna à portaria sem substituir o porteiro
+   */
+  cancelarAlmoco(): void {
+    const s = this.sessao();
+    if (!s || s.tipo !== 'porteiro') {
+      this.toast('❌ Nenhuma sessão ativa');
+      this.tela.set('login');
+      return;
+    }
+
+    this.updateState({ almoco: null });
+    this.tela.set('app');
+    this.toast('✅ Almoço cancelado — bem-vindo de volta!');
+  }
+
 
   // ── MENSAGENS ─────────────────────────────────────────
 

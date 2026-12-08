@@ -33,10 +33,14 @@ export class LockComponent implements OnInit, OnDestroy {
   }
 
   async assumir(): Promise<void> {
-    if (!this.substituto.trim()) { 
-      this.pf.toast('Informe o nome de quem vai assumir.'); 
-      return; 
+    if (!this.substituto.trim()) {
+      this.pf.toast('Informe o nome de quem vai assumir.');
+      return;
     }
     await this.pf.assumirPortaria(this.substituto.trim());
+  }
+
+  cancelarAlmoco(): void {
+    this.pf.cancelarAlmoco();
   }
 }

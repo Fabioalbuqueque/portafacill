@@ -20,6 +20,9 @@
         <button *ngIf="pf.sessao()?.turno === 'diurno'" class="btn-topo btn-topo-almoco" (click)="pf.iniciarAlmoco()">
           Almoço
         </button>
+        <button *ngIf="pf.sessao()?.turno" class="btn-topo btn-topo-troca" (click)="pf.iniciarTrocaPlantao()">
+          Troca de Plantão
+        </button>
         <button class="btn-topo btn-topo-sair" (click)="pf.sair()">Sair</button>
       </div>
     </div>

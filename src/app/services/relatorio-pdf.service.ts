@@ -166,5 +166,57 @@ export class RelatorioPdfService {
 
     return doc.output('blob');
   }
-}
 
+  /**
+   * Gera PDF simples para troca de plantão (almoço ou turno)
+   * Retorna como blob para ser salvo em Firebase Storage
+   */
+  async gerarRelatorioPdfTrocaPlantao(
+    shiftReport: ShiftReport,
+    nomeSubstituto: string,
+    isAlmoco: boolean
+  ): Promise<Blob> {
+    const doc = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+    const margin = 14;
+    let y = 18;
+
+    const linha = (texto: string, tamanho = 10, negrito = false) => {
+      doc.setFont('helvetica', negrito ? 'bold' : 'normal');
+      doc.setFontSize(tamanho);
+      const linhas = doc.splitTextToSize(texto, doc.internal.pageSize.getWidth() - margin * 2) as string[];
+      const altura = linhas.length * (tamanho * 0.42) + 2;
+      doc.text(linhas, margin, y);
+      y += altura;
+    };
+
+    // Header
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(16);
+    doc.text(`PortaFácil — ${isAlmoco ? 'Almoço' : 'Troca de Plantão'}`, margin, y);
+    y += 22;
+
+    linha(`Condomínio: ${shiftReport.condominio}`);
+    linha(`Porteiro ${isAlmoco ? 'em almoço' : 'substituído'}: ${shiftReport.porteirNome} (${shiftReport.cargoPorteiro})`);
+    linha(`Substituto: ${nomeSubstituto}`);
+    linha(`Turno: ${shiftReport.turnoPorteiro === 'diurno' ? 'Diurno (07h–19h)' : 'Noturno (19h–07h)'}`);
+    linha(`Entrada: ${shiftReport.tsEntrada.toLocaleString('pt-BR')}`);
+    linha(`Saída (${isAlmoco ? 'almoço' : 'troca'}): ${shiftReport.tsSaida.toLocaleString('pt-BR')}`);
+    y += 4;
+
+    linha('Resumo do plantão:', 12, true);
+    linha(`  Chegadas: ${shiftReport.totalChegadas}   |   Retiradas: ${shiftReport.totalRetiradas}`);
+
+    // Rodapé
+    y = doc.internal.pageSize.getHeight() - 15;
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8);
+    doc.text(
+      `Gerado em ${new Date().toLocaleString('pt-BR')} | PortaFácil`,
+      margin,
+      y
+    );
+
+    return doc.output('blob');
+  }
+
+}

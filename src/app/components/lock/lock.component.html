@@ -1,11 +1,16 @@
 <div class="lock-wrap">
   <div class="lock-box">
     <div class="lock-icone">🔒</div>
-    <div class="lock-titulo">Hora do almoço</div>
+    <div class="lock-titulo">{{ pf.almoco() ? 'Hora do almoço' : 'Troca de plantão' }}</div>
     <div class="lock-sub">
-      Porteiro <strong>{{ pf.almoco()?.titularNome }}</strong>
-      saiu às <strong>{{ pf.almoco()?.tsSaida | date:'HH:mm' }}</strong>.<br />
-      Informe quem vai assumir a portaria.
+      <ng-container *ngIf="pf.almoco(); else trocaPlantao">
+        Porteiro <strong>{{ pf.almoco()?.titularNome }}</strong>
+        saiu às <strong>{{ pf.almoco()?.tsSaida | date:'HH:mm' }}</strong>.<br />
+        Informe quem vai assumir a portaria.
+      </ng-container>
+      <ng-template #trocaPlantao>
+        Informe o nome do porteiro que está assumindo o plantão.
+      </ng-template>
     </div>
 
     <div class="lock-timer">{{ timer() }}</div>
@@ -16,5 +21,11 @@
     </div>
 
     <button class="btn btn-primary" (click)="assumir()">Assumir portaria</button>
+
+    <div class="lock-cancel">
+      <button class="btn-link" (click)="cancelarAlmoco()">
+        ↩️ Cancelar e voltar à portaria
+      </button>
+    </div>
   </div>
 </div>
