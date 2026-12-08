@@ -13,16 +13,20 @@
       </ng-template>
     </div>
 
-    <div class="lock-timer">{{ timer() }}</div>
+    <div class="lock-timer-wrap">
+      <div class="lock-timer">{{ timer() }}</div>
+    </div>
 
-    <div class="form-group" style="text-align:left">
+    <div class="lock-form">
       <label>Nome de quem vai assumir</label>
       <input [(ngModel)]="substituto" placeholder="Ex: João — Zelador" />
     </div>
 
-    <button class="btn btn-primary" (click)="assumir()">Assumir portaria</button>
+    <div class="lock-acoes">
+      <button class="btn btn-primary" (click)="assumir()">Assumir portaria</button>
+    </div>
 
-    <div class="lock-cancel">
+    <div class="lock-cancel-link">
       <button class="btn-link" (click)="cancelarAlmoco()">
         ↩️ Cancelar e voltar à portaria
       </button>
