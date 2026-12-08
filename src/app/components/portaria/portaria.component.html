@@ -16,6 +16,10 @@
         </ng-container>
       </span>
       <span class="nome">{{ pf.sessao()?.nome }}</span>
+      <div class="almoco-timer" *ngIf="pf.almoco()">
+        <span class="almoco-timer-label">🔒 Almoço</span>
+        <span class="almoco-timer-num">{{ almocoTimer }}</span>
+      </div>
       <div class="topo-acoes">
         <button *ngIf="pf.sessao()?.turno === 'diurno'" class="btn-topo btn-topo-almoco" (click)="pf.iniciarAlmoco()">
           Almoço
@@ -35,7 +39,6 @@
     <span class="almoco-badge">🔒</span>
     <div class="almoco-texto">
       <strong>Almoço</strong> desde {{ pf.almoco()?.tsSaida | date:'HH:mm' }}
-      <span class="almoco-timer">{{ almocoTimer }}</span>
     </div>
   </div>
   <div class="almoco-acoes">
