@@ -1,5 +1,5 @@
 import { Injectable, Inject, signal, computed, effect, OnDestroy, NgZone } from '@angular/core';
-import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc, collection, deleteDoc, query, orderBy, limit, deleteField, getDocs } from '@angular/fire/firestore';
+import { Firestore, doc, setDoc, onSnapshot, Unsubscribe, getDoc, collection, deleteDoc, query, orderBy, limit, deleteField, getDocs, where } from '@angular/fire/firestore';
 import { Auth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, User } from '@angular/fire/auth';
 import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
 import { environment } from '../../environments/environment';
@@ -163,7 +163,12 @@ export class PortafacilService implements OnDestroy {
   private async buscarHistoricoFaixa(condominio: string, from: Date, to: Date): Promise<HistoricoItem[]> {
     try {
       const slug = condominio.toLowerCase().replace(/\s+/g, '_');
-      const q = query(collection(this.firestore, `condominios/${slug}/historico`), orderBy('ts', 'asc'));
+      const q = query(
+        collection(this.firestore, `condominios/${slug}/historico`),
+        where('ts', '>=', from.toISOString()),
+        where('ts', '<=', to.toISOString()),
+        orderBy('ts', 'asc')
+      );
       const snap = await this.ngZone.run(() => getDocs(q));
       return snap.docs
         .map(d => this.parseHistoricoFirebase(d.id, d.data()))
@@ -1458,19 +1463,6 @@ async cadastrarInicial(
   }
 
   /**
-   * Inicia troca de plantão (para turnos)
-   */
-  iniciarTrocaPlantao(): void {
-    const s = this.sessao();
-    if (!s) {
-      this.toast('❌ Nenhuma sessão ativa');
-      return;
-    }
-
-    this.tela.set('lock');
-  }
-
-  /**
    * Finaliza turno do porteiro atual e gera PDF do relatório
    */
   private async finalizarTurno(): Promise<void> {
@@ -2015,6 +2007,41 @@ async cadastrarInicial(
   }
 
   /**
+   * Busca os relatórios de turno de um dia, direto no Firestore.
+   *
+   * O listener contínuo só guarda os 50 mais recentes, então dias anteriores
+   * somem da lista. A consulta cobre o dia inteiro mais a madrugada seguinte,
+   * porque o plantão noturno termina às 07h do dia seguinte.
+   */
+  async buscarRelatoriosDoDia(dataRef: Date, condominioNome?: string): Promise<ShiftReport[]> {
+    const condominio = (condominioNome || this.condominioAtivo()).trim();
+    if (!condominio) return [];
+
+    const inicio = new Date(dataRef.getFullYear(), dataRef.getMonth(), dataRef.getDate());
+    const fim = new Date(inicio);
+    fim.setDate(fim.getDate() + 1);
+    fim.setHours(7, 0, 0, 0);
+
+    try {
+      const slug = this.condominioDocId(condominio);
+      const q = query(
+        collection(this.firestore, `condominios/${slug}/relatorios`),
+        where('tsSaida', '>=', inicio.toISOString()),
+        where('tsSaida', '<', fim.toISOString()),
+        orderBy('tsSaida', 'desc')
+      );
+      const snap = await this.ngZone.run(() => getDocs(q));
+      return snap.docs
+        .map(d => this.parseShiftReportFirebase(d.id, d.data() as Record<string, unknown>))
+        .filter((r): r is ShiftReport => !!r)
+        .filter(r => r.condominio === condominio);
+    } catch (error) {
+      console.error('❌ Erro ao buscar relatórios do dia:', error);
+      return [];
+    }
+  }
+
+  /**
    * Lista relatórios de turnos do condomínio ativo
    */
   getRelatorios(condominioNome?: string): ShiftReport[] {
@@ -2028,20 +2055,55 @@ async cadastrarInicial(
   }
 
   /**
-   * Baixa relatório PDF abrindo em nova aba
+   * Baixa o PDF de um relatório de turno.
+   *
+   * Se o arquivo já foi salvo no Storage, abre o link. Se não foi (falha de
+   * upload na hora da troca, ou relatório de dia anterior sem arquivo), busca
+   * as movimentações do dia no Firestore e gera o PDF na hora.
    */
-  baixarPdfRelatorio(pdfUrl: string, nomeArquivo?: string): void {
+  async baixarPdfRelatorio(rel: ShiftReport): Promise<void> {
+    if (rel.pdfUrl?.trim()) {
+      this.abrirPdf(rel.pdfUrl);
+      return;
+    }
+
+    this.toast('Gerando PDF do dia…');
     try {
-      if (!pdfUrl?.trim()) {
-        this.toast('❌ URL do PDF não disponível');
-        return;
-      }
+      const { from, to } = resumoPeriodo(rel.tsEntrada);
+      const eventos = await this.buscarHistoricoFaixa(rel.condominio, from, to);
+      const turno = normalizarTurno(rel.turnoPorteiro);
+      const historicoTurno = eventos.filter(h => {
+        const { turno: turnoEvento, dataRef } = classificarPlantao(h.ts);
+        return turnoEvento === turno && dataRef.getTime() === classificarPlantao(rel.tsEntrada).dataRef.getTime();
+      });
+
+      const blob = await this.relatorioPdf.gerarRelatorioPdfTurno(rel, historicoTurno);
+      const url = URL.createObjectURL(blob);
+      const nome = `turno-${rel.porteirNome}-${rel.tsSaida.toISOString().slice(0, 10)}.pdf`.replace(/\s+/g, '-');
+      this.baixarArquivo(url, nome);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      this.toast('✅ PDF gerado');
+    } catch (error) {
+      console.error('❌ Erro ao gerar PDF do relatório:', error);
+      this.toast('❌ Não foi possível gerar o PDF');
+    }
+  }
+
+  private abrirPdf(pdfUrl: string): void {
+    try {
       window.open(pdfUrl, '_blank');
       this.toast('✅ PDF aberto em nova aba');
     } catch (error) {
       console.error('❌ Erro ao abrir PDF:', error);
       this.toast('❌ Erro ao abrir PDF');
     }
+  }
+
+  private baixarArquivo(url: string, nome: string): void {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nome;
+    a.click();
   }
 
   // ── TOAST ─────────────────────────────────────────────

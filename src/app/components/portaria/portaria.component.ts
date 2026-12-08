@@ -5,7 +5,7 @@ import { ModalRetiradaComponent } from '../modal-retirada/modal-retirada.compone
 import { PainelSindicoComponent } from '../painel-sindico/painel-sindico.component';
 import { PortafacilService } from '../../services/portafacil.service';
 import { AgendaService } from '../../services/agenda.service';
-import { Encomenda } from '../../models';
+import { Encomenda, ShiftReport } from '../../models';
 
 @Component({
   selector: 'app-portaria',
@@ -33,7 +33,9 @@ export class PortariaComponent implements OnInit, OnDestroy {
 
   encA = computed(() => this.pf.getEncomendasBloco('A'));
   encB = computed(() => this.pf.getEncomendasBloco('B'));
-  relatorios = computed(() => this.pf.relatorios());
+  relatorios = signal<ShiftReport[]>([]);
+  dataRelatorios = this.hojeInput();
+  buscandoRelatorios = signal(false);
 
   constructor(
     public pf: PortafacilService,
@@ -45,6 +47,7 @@ export class PortariaComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    if (this.isSindico()) this.buscarRelatorios();
     this.interval = setInterval(() => {
       const alm = this.pf.almoco();
       if (!alm) return;
@@ -158,12 +161,34 @@ export class PortariaComponent implements OnInit, OnDestroy {
     this.aba.set('sindico');
   }
 
-  baixarRelatorio(pdfUrl: string): void {
-    this.pf.baixarPdfRelatorio(pdfUrl);
+  async buscarRelatorios(): Promise<void> {
+    this.buscandoRelatorios.set(true);
+    try {
+      const lista = await this.pf.buscarRelatoriosDoDia(this.parseData(this.dataRelatorios));
+      this.relatorios.set(lista);
+    } finally {
+      this.buscandoRelatorios.set(false);
+    }
+  }
+
+  baixarRelatorio(rel: ShiftReport): void {
+    this.pf.baixarPdfRelatorio(rel);
   }
 
   formatarData(data: Date): string {
     return new Date(data).toLocaleString('pt-BR');
+  }
+
+  private hojeInput(): string {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${m}-${day}`;
+  }
+
+  private parseData(iso: string): Date {
+    const [y, m, day] = iso.split('-').map(Number);
+    return new Date(y, m - 1, day);
   }
 
   /**

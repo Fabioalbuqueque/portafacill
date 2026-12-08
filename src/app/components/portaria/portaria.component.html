@@ -19,13 +19,11 @@
       <div class="almoco-timer" *ngIf="pf.almoco()">
         <span class="almoco-timer-label">🔒 Almoço</span>
         <span class="almoco-timer-num">{{ almocoTimer }}</span>
+        <span class="almoco-timer-quem" *ngIf="pf.sessao()?.substituto">· {{ pf.sessao()?.substituto }}</span>
       </div>
       <div class="topo-acoes">
         <button *ngIf="pf.sessao()?.turno === 'diurno'" class="btn-topo btn-topo-almoco" (click)="pf.iniciarAlmoco()">
           Almoço
-        </button>
-        <button *ngIf="pf.sessao()?.turno" class="btn-topo btn-topo-troca" (click)="pf.iniciarTrocaPlantao()">
-          Troca de Plantão
         </button>
         <button class="btn-topo btn-topo-sair" (click)="pf.sair()">Sair</button>
       </div>
@@ -39,6 +37,9 @@
     <span class="almoco-badge">🔒</span>
     <div class="almoco-texto">
       <strong>Almoço</strong> desde {{ pf.almoco()?.tsSaida | date:'HH:mm' }}
+      <span class="almoco-substituto" *ngIf="pf.sessao()?.substituto">
+        · na portaria: <strong>{{ pf.sessao()?.substituto }}</strong>
+      </span>
     </div>
   </div>
   <div class="almoco-acoes">
@@ -212,7 +213,15 @@
   <!-- ABA RELATÓRIOS -->
   <ng-container *ngIf="aba() === 'relatorios' && isSindico()">
     <p class="secao-titulo">Relatórios de Turnos</p>
-    
+
+    <div class="card">
+      <div class="form-group">
+        <label>Data</label>
+        <input type="date" [(ngModel)]="dataRelatorios" (ngModelChange)="buscarRelatorios()" />
+      </div>
+      <p *ngIf="buscandoRelatorios()" style="font-size:13px;color:#64748b">Buscando relatórios do dia…</p>
+    </div>
+
     <ng-container *ngIf="relatorios().length > 0; else vazio_relatorios">
       <div class="rel-item" *ngFor="let rel of relatorios()" style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:8px;background:#f8fafc">
         <div style="flex:1">
@@ -229,14 +238,14 @@
             📦 Chegadas: {{ rel.totalChegadas }} | ✅ Retiradas: {{ rel.totalRetiradas }}
           </div>
         </div>
-        <button class="btn btn-primary btn-sm" (click)="baixarRelatorio(rel.pdfUrl)" [disabled]="!rel.pdfUrl">
+        <button class="btn btn-primary btn-sm" (click)="baixarRelatorio(rel)">
           ⬇️ PDF
         </button>
       </div>
     </ng-container>
 
     <ng-template #vazio_relatorios>
-      <div class="empty">Nenhum relatório de turno ainda.</div>
+      <div class="empty" *ngIf="!buscandoRelatorios()">Nenhum relatório neste dia.</div>
     </ng-template>
   </ng-container>
 
