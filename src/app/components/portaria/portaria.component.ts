@@ -1,4 +1,4 @@
-import { Component, signal, computed } from '@angular/core';
+import { Component, signal, computed, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ModalRetiradaComponent } from '../modal-retirada/modal-retirada.component';
@@ -14,13 +14,16 @@ import { Encomenda } from '../../models';
   standalone: true,
   imports: [CommonModule, FormsModule, ModalRetiradaComponent, PainelSindicoComponent],
 })
-export class PortariaComponent {
+export class PortariaComponent implements OnInit, OnDestroy {
   aba          = signal<'entregas' | 'historico' | 'sindico' | 'relatorios'>('entregas');
   modalChave   = signal<string | null>(null);
   editandoNome = signal(false);
   wppSalvoHint = signal(false);
   previewMsg   = signal('');
   novoNome     = '';
+
+  almocoTimer = signal('00:00');
+  private interval: ReturnType<typeof setInterval> | null = null;
 
   fBloco = 'A';
   fApto  = '';
@@ -39,6 +42,25 @@ export class PortariaComponent {
     if (this.isSindico()) {
       this.aba.set('sindico');
     }
+  }
+
+  ngOnInit(): void {
+    this.interval = setInterval(() => {
+      const alm = this.pf.almoco();
+      if (!alm) return;
+      const diff = Math.floor((Date.now() - alm.tsSaida.getTime()) / 1000);
+      const m = Math.floor(diff / 60);
+      const s = diff % 60;
+      this.almocoTimer.set(`${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`);
+    }, 1000);
+  }
+
+  ngOnDestroy(): void {
+    if (this.interval) clearInterval(this.interval);
+  }
+
+  cancelarAlmoco(): void {
+    this.pf.cancelarAlmoco();
   }
 
   isSindico(): boolean {

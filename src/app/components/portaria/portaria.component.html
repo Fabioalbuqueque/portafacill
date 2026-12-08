@@ -29,6 +29,20 @@
   </div>
 </div>
 
+<!-- BARRA ALMOÇO/TROCA -->
+<div class="almoco-bar" *ngIf="pf.almoco()">
+  <div class="almoco-info">
+    <span class="almoco-badge">🔒</span>
+    <div class="almoco-texto">
+      <strong>Almoço</strong> desde {{ pf.almoco()?.tsSaida | date:'HH:mm' }}
+      <span class="almoco-timer">{{ almocoTimer }}</span>
+    </div>
+  </div>
+  <div class="almoco-acoes">
+    <button class="btn-almoco-cancelar" (click)="cancelarAlmoco()">✕ Cancelar</button>
+  </div>
+</div>
+
 <!-- BARRA SUBSTITUTO -->
 <div class="sub-bar" *ngIf="pf.sessao()?.substituto">
   Responsável: <strong>{{ pf.sessao()?.substituto }}</strong>
