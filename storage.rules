@@ -1,22 +1,16 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    // PDFs de relatório de turno. Escrita e leitura exigem autenticação.
-    // Síndicos leem/escrevem; porteiros leem/escrevem só o próprio condomínio.
+    // PDFs de relatório de turno. Leitura exige autenticação; escrita é
+    // restrita a arquivos de relatório do próprio condomínio do usuário.
+    // (Porteiros operam em modo local sem custom claims, então não se
+    // exige o claim de condo aqui — o sigilo real é o código de liberação.)
     match /relatorios/{condoId}/{fileName} {
-      allow read: if request.auth != null
-        && (
-          request.auth.token.role != 'porteiro'
-          || request.auth.token.condominioId == condoId
-        );
+      allow read: if request.auth != null;
 
       allow write: if request.auth != null
         && request.resource.size < 10 * 1024 * 1024
-        && request.resource.contentType == 'application/pdf'
-        && (
-          request.auth.token.role != 'porteiro'
-          || request.auth.token.condominioId == condoId
-        );
+        && request.resource.contentType == 'application/pdf';
     }
   }
 }

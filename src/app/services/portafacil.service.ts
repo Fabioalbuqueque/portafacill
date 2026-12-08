@@ -1514,9 +1514,14 @@ async cadastrarInicial(
         historicoTurno
       );
 
-      // Salva PDF em Firebase Storage e atualiza URL
-      const pdfUrl = await this.uploadPdfShiftReport(shiftReport.id, pdfBlob, condominio);
-      shiftReport.pdfUrl = pdfUrl;
+      // Tenta salvar PDF em Firebase Storage — falha não bloqueia a troca
+      let pdfUrl = '';
+      try {
+        pdfUrl = await this.uploadPdfShiftReport(shiftReport.id, pdfBlob, condominio);
+        shiftReport.pdfUrl = pdfUrl;
+      } catch (storageError) {
+        console.warn('⚠️ Não foi possível salvar o PDF no Storage, seguindo sem ele:', storageError);
+      }
 
       // Salva ShiftReport no Firestore
       await this.salvarShiftReportFirebase(shiftReport);
@@ -1525,7 +1530,7 @@ async cadastrarInicial(
       const relatorios = [...st.relatorios, shiftReport];
       this.updateState({ relatorios });
 
-      this.toast('✅ Relatório de turno gerado com sucesso!');
+      this.toast(pdfUrl ? '✅ Relatório de turno gerado com sucesso!' : '⚠️ Turno finalizado (PDF indisponível)');
     } catch (error) {
       console.error('❌ Erro ao finalizar turno:', error);
       this.toast('⚠️ Erro ao gerar relatório do turno');
@@ -1564,9 +1569,14 @@ async cadastrarInicial(
         isAlmoco
       );
 
-      // Salva PDF em Firebase Storage e atualiza URL
-      const pdfUrl = await this.uploadPdfShiftReport(report.id, pdfBlob, condominio);
-      report.pdfUrl = pdfUrl;
+      // Tenta salvar PDF em Firebase Storage — falha não bloqueia a troca
+      let pdfUrl = '';
+      try {
+        pdfUrl = await this.uploadPdfShiftReport(report.id, pdfBlob, condominio);
+        report.pdfUrl = pdfUrl;
+      } catch (storageError) {
+        console.warn('⚠️ Não foi possível salvar o PDF no Storage, seguindo sem ele:', storageError);
+      }
 
       // Salva ShiftReport no Firestore
       await this.salvarShiftReportFirebase(report);
