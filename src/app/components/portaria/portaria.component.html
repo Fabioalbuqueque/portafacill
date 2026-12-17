@@ -18,7 +18,7 @@
       <span class="nome">{{ pf.sessao()?.nome }}</span>
       <div class="almoco-timer" *ngIf="pf.almoco()">
         <span class="almoco-timer-label">🔒 Almoço</span>
-        <span class="almoco-timer-num">{{ almocoTimer }}</span>
+        <span class="almoco-timer-num">{{ almocoTimer () }}</span>
         <span class="almoco-timer-quem" *ngIf="pf.sessao()?.substituto">· {{ pf.sessao()?.substituto }}</span>
       </div>
       <div class="topo-acoes">
@@ -47,10 +47,11 @@
   </div>
 </div>
 
-<!-- BARRA SUBSTITUTO -->
+<!-- BARRA SUBSTITUTO 
 <div class="sub-bar" *ngIf="pf.sessao()?.substituto">
   Responsável: <strong>{{ pf.sessao()?.substituto }}</strong>
 </div>
+-->
 
 <!-- STATS -->
 <div class="stats-row">
@@ -105,7 +106,7 @@
         </div>
         <div class="form-group">
           <label>Apartamento</label>
-          <input [(ngModel)]="fApto" (ngModelChange)="onAptoChange()" placeholder="304" />
+          <input [(ngModel)]="fApto" (ngModelChange)="onAptoChange()" placeholder="000" />
         </div>
         <div class="form-group">
           <label>Quantidade</label>
