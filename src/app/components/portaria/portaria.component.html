@@ -132,6 +132,10 @@
           <input [(ngModel)]="fDesc" placeholder="Ex: Caixa Amazon" (ngModelChange)="onAptoChange()" />
         </div>
       </div>
+      <div class="form-group">
+        <label>Nome do entregador (opcional)</label>
+        <input [(ngModel)]="fEntregador" placeholder="Ex: Motorista Carlos" (ngModelChange)="onAptoChange()" />
+      </div>
 
       <div class="wpp-preview" *ngIf="previewMsg()">
         <div class="wpp-preview-label">📱 Prévia da mensagem:</div>

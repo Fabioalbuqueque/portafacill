@@ -30,6 +30,7 @@ export class PortariaComponent implements OnInit, OnDestroy {
   fWpp   = '';
   fDesc  = '';
   fQtd   = 1;
+  fEntregador = '';
 
   encA = computed(() => this.pf.getEncomendasBloco('A'));
   encB = computed(() => this.pf.getEncomendasBloco('B'));
@@ -109,7 +110,7 @@ export class PortariaComponent implements OnInit, OnDestroy {
     const s    = this.pf.sessao();
 
     if (enc) {
-      this.previewMsg.set(this.pf.buildMsgNovaEntrega(enc, qtd, desc));
+      this.previewMsg.set(this.pf.buildMsgNovaEntrega(enc, qtd, desc, this.fEntregador));
     } else {
       const fake: Encomenda = {
         id: '',
@@ -121,14 +122,14 @@ export class PortariaComponent implements OnInit, OnDestroy {
         eSubstituto: !!s?.substituto,
         ts: new Date(), status: 'pendente',
       };
-      this.previewMsg.set(this.pf.buildMsgChegada(fake));
+      this.previewMsg.set(this.pf.buildMsgChegada(fake, this.fEntregador));
     }
   }
 
   registrar(): void {
     if (!this.fApto.trim()) { this.pf.toast('Informe o apartamento.'); return; }
-    this.pf.registrarEncomenda(this.fBloco, this.fApto.trim(), this.fWpp, this.fDesc || 'Encomenda', this.fQtd || 1);
-    this.fApto = ''; this.fWpp = ''; this.fDesc = ''; this.fQtd = 1;
+    this.pf.registrarEncomenda(this.fBloco, this.fApto.trim(), this.fWpp, this.fDesc || 'Encomenda', this.fQtd || 1, this.fEntregador.trim());
+    this.fApto = ''; this.fWpp = ''; this.fDesc = ''; this.fQtd = 1; this.fEntregador = '';
     this.previewMsg.set(''); this.wppSalvoHint.set(false);
   }
 

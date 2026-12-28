@@ -1729,9 +1729,13 @@ async cadastrarInicial(
       : `👤 *${cargo} de plantão:* ${nome}`;
   }
 
-  buildMsgChegada(enc: Encomenda): string {
+  buildMsgChegada(enc: Encomenda, entregador?: string): string {
     const predioNome = this.sessao()?.predioNome || 'Condomínio';
     const ultimoItem = enc.itens[enc.itens.length - 1];
+
+    const linhaEntregador = entregador?.trim()
+      ? `🚚 *Entregador:* ${entregador.trim()}\n`
+      : '';
 
     return (
       `📦 *${this.saudacao()}!!CHEGOU ENTREGA NA PORTARIA PARA VOCÊ!*\n\n` +
@@ -1739,15 +1743,20 @@ async cadastrarInicial(
       `📋 *Item:* ${ultimoItem?.desc || 'Sem descrição'}\n` +
       `🏢 *Bloco:* ${enc.bloco}\n` +
       `📦 *Quantidade:* ${enc.quantidade}\n` +
+      linhaEntregador +
       `🕐 *Data/Hora:* ${new Date(enc.ts).toLocaleString('pt-BR')}\n` +
       `${this.linhaResp(enc.eSubstituto, enc.responsavelNome, enc.responsavelCargo)}\n\n` +
       `✅ Sua entrega foi registrada, e está disponível para retirada!`
     );
   }
 
-  buildMsgNovaEntrega(enc: Encomenda, novaQtd: number, novoDesc: string): string {
+  buildMsgNovaEntrega(enc: Encomenda, novaQtd: number, novoDesc: string, entregador?: string): string {
     const predioNome = this.sessao()?.predioNome || 'Condomínio';
     const total = enc.quantidade + novaQtd;
+
+    const linhaEntregador = entregador?.trim()
+      ? `🚚 *Entregador:* ${entregador.trim()}\n`
+      : '';
 
     return (
       `📦 *${this.saudacao()}!!NOVA ENTREGA NA PORTARIA!*\n\n` +
@@ -1756,6 +1765,7 @@ async cadastrarInicial(
       `🏢 *Bloco:* ${enc.bloco}\n` +
       `📦 *Quantidade adicionada:* ${novaQtd}\n` +
       `📦 *Total de itens aguardando:* ${total}\n` +
+      linhaEntregador +
       `🕐 *Data/Hora:* ${new Date().toLocaleString('pt-BR')}\n` +
       `${this.linhaResp(enc.eSubstituto, enc.responsavelNome, enc.responsavelCargo)}\n\n` +
       `✅Sua encomenda está disponível na Portaria. Favor realizar a retirada o mais breve possível.!`
@@ -1813,7 +1823,8 @@ async cadastrarInicial(
     apto: string,
     wpp: string,
     desc: string,
-    qtd: number
+    qtd: number,
+    entregador?: string
   ): void {
     try {
       // Validações
@@ -1859,7 +1870,7 @@ async cadastrarInicial(
       if (encomendas.has(k)) {
         // Encomenda existente - adiciona item
         const enc = encomendas.get(k)!;
-        msg = this.buildMsgNovaEntrega(enc, qtd, desc);
+        msg = this.buildMsgNovaEntrega(enc, qtd, desc, entregador);
 
         const novoItem: ItemEntrega = { desc, qtd, ts: new Date() };
         encomendas.set(k, {
@@ -1885,7 +1896,7 @@ async cadastrarInicial(
         };
 
         encomendas.set(k, novaEnc);
-        msg = this.buildMsgChegada(novaEnc);
+        msg = this.buildMsgChegada(novaEnc, entregador);
       }
 
       const itemHistorico: HistoricoItem = {
