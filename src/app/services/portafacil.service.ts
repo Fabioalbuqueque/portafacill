@@ -45,6 +45,8 @@ export class PortafacilService implements OnDestroy {
   private readonly MIN_WHATSAPP = 10;
   private readonly MIN_NOME_PORTEIRO = 2;
   private readonly SESSION_STORAGE_KEY = 'portafacil_session';
+  /** Sessão restaurada do localStorage sem passar por signIn — signOut não se aplica. */
+  private sessaoRestauradaLocalmente = false;
 
   // ── Signals Públicos ──────────────────────────────────
   sessao = signal<Sessao | null>(null);
@@ -270,6 +272,9 @@ export class PortafacilService implements OnDestroy {
     this.sessao.set(sessao);
     this.updateState({ nomeCondominio: sessao.predioNome });
     this.tela.set('app');
+    // Sessão restaurada localmente (porteiro não faz signIn no Firebase Auth),
+    // então sair() não deve chamar signOut.
+    this.sessaoRestauradaLocalmente = sessao.tipo === 'porteiro';
   }
 
   private clearLocalSession(): void {
@@ -304,14 +309,12 @@ export class PortafacilService implements OnDestroy {
         return;
       }
 
-      // Sessão do porteiro exige usuário autenticado com as claims de porteiro
-      // (role + condominioId emitidos pela Cloud Function), senão limpa.
+      // Sessão do porteiro é restaurada do localStorage sem exigir Firebase Auth,
+      // pois o porteiro não usa autenticação Firebase (apenas código de liberação).
+      // A sessão persiste até o porteiro clicar em "Trocar Turno" ou "Sair".
       if (stored?.tipo === 'porteiro') {
-        const claimsOk = user ? await this.porteiroDoCondominio(user, stored.predioNome) : false;
-        if (user && claimsOk && !this.sessao()) {
+        if (!this.sessao()) {
           this.applyRestoredSession(stored);
-        } else if (!user) {
-          this.clearLocalSession();
         }
       }
     });
@@ -811,11 +814,34 @@ export class PortafacilService implements OnDestroy {
     this.saveSessionToStorage();
     this.tela.set('login');
     this.updateState({ almoco: null });
+
+    // Sessão restaurada do localStorage (porteiro não faz signIn no Auth):
+    // não há usuário no Auth, então o signOut não se aplica.
+    if (this.sessaoRestauradaLocalmente) {
+      this.sessaoRestauradaLocalmente = false;
+      return;
+    }
+
     try {
       await signOut(this.auth);
     } catch (error) {
       console.warn('⚠️ Falha ao encerrar Firebase Auth:', error);
     }
+  }
+
+  /**
+   * Troca de turno: desloga o porteiro atual para que outro porteiro possa entrar.
+   * O próximo porteiro entra normalmente pela tela de login.
+   */
+  async trocarTurno(): Promise<void> {
+    const s = this.sessao();
+    if (!s || s.tipo !== 'porteiro') {
+      this.toast('❌ Apenas porteiros podem trocar de turno');
+      return;
+    }
+
+    await this.sair();
+    this.toast('✅ Turno encerrado. Próximo porteiro pode entrar.');
   }
 
   // ── VALIDAÇÕES ────────────────────────────────────────

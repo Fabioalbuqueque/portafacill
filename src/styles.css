@@ -85,7 +85,7 @@ h3 { font-size: 15px; font-weight: 600; }
 .btn-topo { font-size: 11px; border: none; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-family: inherit; font-weight: 500; }
 .btn-topo-sair   { color: rgba(255,255,255,0.8); background: rgba(255,255,255,0.15); }
 .btn-topo-almoco { color: #fff; background: rgba(217,119,6,0.85); }
-.btn-topo-troca  { color: #fff; background: rgba(124,58,237,0.85); }
+.btn-topo-trocar { color: #fff; background: rgba(124,58,237,0.85); }
 .btn-topo-editar { color: rgba(255,255,255,0.7); background: transparent; font-size: 14px; }
 
 /* STATS */
